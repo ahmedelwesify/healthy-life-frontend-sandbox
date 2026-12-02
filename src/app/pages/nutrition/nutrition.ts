@@ -88,6 +88,13 @@ interface ReminderSettings {
   dinner: boolean;
 }
 
+interface SavedPlan {
+  generated: boolean;
+  plan: PlannedMeal[];
+  favorites: Record<MealCategory, string[]>;
+  savedOn: string;
+}
+
 @Component({
   selector: 'app-nutrition',
   standalone: true,
@@ -107,6 +114,7 @@ export class Nutrition implements OnInit, OnDestroy {
 
   // Food search and daily log
   private readonly storageKey = 'healthy-life-nutrition-log-v1';
+  private readonly planStorageKey = 'healthy-life-nutrition-plan-v1';
   searchQuery = '';
   quantity = 100;
   selectedMeal: MealType = 'Breakfast';
@@ -194,6 +202,7 @@ export class Nutrition implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.loadLoggedFoods();
     this.loadProfile();
+    this.loadPlan();
     this.loadReminderSettings();
     this.startReminderChecker();
   }
@@ -398,6 +407,8 @@ export class Nutrition implements OnInit, OnDestroy {
     const todayIds = new Set(this.todayFoods.map((food) => food.id));
     this.loggedFoods = this.loggedFoods.filter((food) => !todayIds.has(food.id));
     this.saveLoggedFoods();
+    this.plan = this.plan.map((meal) => ({ ...meal, eaten: false }));
+    this.savePlan();
     this.storageMessage = 'Today’s food log has been cleared.';
   }
 
@@ -452,6 +463,60 @@ export class Nutrition implements OnInit, OnDestroy {
       localStorage.setItem(this.storageKey, JSON.stringify(this.loggedFoods));
     } catch {
       this.storageMessage = 'Could not save the food log in this browser.';
+    }
+  }
+
+  private localDateKey(date: Date): string {
+    return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+  }
+
+  private loadPlan(): void {
+    try {
+      const saved = localStorage.getItem(this.planStorageKey);
+      if (!saved) return;
+      const data = JSON.parse(saved) as SavedPlan;
+      if (!data || !Array.isArray(data.plan)) return;
+
+      const plan = data.plan.filter((meal) =>
+        meal && Number.isFinite(Number(meal.id))
+        && typeof meal.food === 'string' && typeof meal.meal === 'string'
+        && typeof meal.time === 'string' && Number.isFinite(Number(meal.quantity))
+      );
+      if (plan.length === 0) return;
+
+      const favorites = data.favorites;
+      if (favorites) {
+        if (Array.isArray(favorites.breakfast)) this.favoriteBreakfast = favorites.breakfast;
+        if (Array.isArray(favorites.lunch)) this.favoriteLunch = favorites.lunch;
+        if (Array.isArray(favorites.snack)) this.favoriteSnack = favorites.snack;
+        if (Array.isArray(favorites.dinner)) this.favoriteDinner = favorites.dinner;
+      }
+
+      // Tick marks belong to one day: a plan from an earlier day comes back unticked.
+      const sameDay = data.savedOn === this.localDateKey(new Date());
+      this.plan = plan.map((meal) => ({ ...meal, eaten: sameDay ? Boolean(meal.eaten) : false }));
+      this.generated = true;
+    } catch {
+      // Ignore a saved meal plan that cannot be read.
+    }
+  }
+
+  private savePlan(): void {
+    try {
+      const payload: SavedPlan = {
+        generated: this.generated,
+        plan: this.plan,
+        favorites: {
+          breakfast: this.favoriteBreakfast,
+          lunch: this.favoriteLunch,
+          snack: this.favoriteSnack,
+          dinner: this.favoriteDinner,
+        },
+        savedOn: this.localDateKey(new Date()),
+      };
+      localStorage.setItem(this.planStorageKey, JSON.stringify(payload));
+    } catch {
+      this.storageMessage = 'Could not save the meal plan in this browser.';
     }
   }
 
@@ -742,6 +807,7 @@ export class Nutrition implements OnInit, OnDestroy {
     } else {
       this.favoriteDinner = this.updateSelection(this.favoriteDinner, food, checked);
     }
+    this.savePlan();
   }
 
   private updateSelection(current: string[], food: string, checked: boolean): string[] {
@@ -829,6 +895,7 @@ export class Nutrition implements OnInit, OnDestroy {
     this.generated = true;
     this.message = 'Your meal plan has been generated with all the foods you selected.';
     this.saveReminderSettings();
+    this.savePlan();
   }
 
   toggleEaten(id: number, checked: boolean): void {
@@ -848,6 +915,8 @@ export class Nutrition implements OnInit, OnDestroy {
       this.saveLoggedFoods();
       this.storageMessage = `${target.food} removed from today's food log.`;
     }
+
+    this.savePlan();
   }
 
   private syncPlannedMealToLog(meal: PlannedMeal): void {
@@ -891,6 +960,7 @@ export class Nutrition implements OnInit, OnDestroy {
     });
     const updated = this.plan.find((meal) => meal.id === id);
     if (updated?.eaten) this.syncPlannedMealToLog(updated);
+    this.savePlan();
   }
 
   updateQuantity(id: number, quantityValue: number): void {
@@ -912,6 +982,7 @@ export class Nutrition implements OnInit, OnDestroy {
     });
     const updated = this.plan.find((meal) => meal.id === id);
     if (updated?.eaten) this.syncPlannedMealToLog(updated);
+    this.savePlan();
   }
 
   updateTime(id: number, time: string): void {
@@ -919,6 +990,7 @@ export class Nutrition implements OnInit, OnDestroy {
       meal.id === id ? { ...meal, time } : meal
     );
     this.saveReminderSettings();
+    this.savePlan();
   }
 
   private loadReminderSettings(): void {
@@ -1035,3 +1107,4 @@ export class Nutrition implements OnInit, OnDestroy {
     });
   }
 }
+
