@@ -1100,27 +1100,28 @@ export class Nutrition implements OnInit, OnDestroy {
   }
 
   private async resolveFoodName(name: string): Promise<{ name: string; id: number | null }> {
-    const query = this.foodLookupQuery(name);
-    try {
-      const response = await this.http.get<unknown>(`${this.apiBase}/api/FoodSearch/foods`, {
-        params: { query },
-      }).toPromise();
-      const data = this.unwrapApi(response);
-      const items = Array.isArray(data) ? data : [];
-      const match = items.map(item => this.mapBackendFood(item))
-        .find((food): food is FoodResult => food !== null && this.sameFoodName(food.name, name));
-      return { name, id: match?.id ?? null };
-    } catch {
-      return { name, id: null };
+    for (const query of this.foodLookupQueries(name)) {
+      try {
+        const response = await this.http.get<unknown>(`${this.apiBase}/api/FoodSearch/foods`, {
+          params: { query },
+        }).toPromise();
+        const data = this.unwrapApi(response);
+        const items = Array.isArray(data) ? data : [];
+        const match = items.map(item => this.mapBackendFood(item))
+          .find((food): food is FoodResult => food !== null && this.sameFoodName(food.name, name));
+        if (match) return { name, id: match.id };
+      } catch {
+        // A candidate lookup can fail without preventing the remaining name variants.
+      }
     }
+    return { name, id: null };
   }
 
-  private foodLookupQuery(name: string): string {
-    const trimmed = name.trim();
-    const lookupBase = trimmed.split(/\s+/)[0] ?? '';
-    const singularEs = lookupBase.replace(/es$/i, '');
-    if (singularEs !== lookupBase) return singularEs;
-    return lookupBase.replace(/s$/i, '');
+  private foodLookupQueries(name: string): string[] {
+    const exact = name.trim().split(/\s+/)[0] ?? '';
+    const stripS = exact.replace(/s$/i, '');
+    const stripEs = exact.replace(/es$/i, '');
+    return [...new Set([exact, stripS, stripEs].filter(Boolean))].slice(0, 3);
   }
 
   private toApiMealTime(time: string): string {
@@ -1128,8 +1129,14 @@ export class Nutrition implements OnInit, OnDestroy {
   }
 
   private sameFoodName(backendName: string, selectedName: string): boolean {
-    const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/(?:es|s)$/, '');
-    return normalize(backendName) === normalize(selectedName);
+    const normalize = (value: string) => value.trim().toLocaleLowerCase();
+    const backend = normalize(backendName);
+    const selected = normalize(selectedName);
+    return (
+      backend === selected ||
+      backend === selected.replace(/s$/, '') ||
+      backend === selected.replace(/es$/, '')
+    );
   }
 
   toggleEaten(id: number, checked: boolean): void {

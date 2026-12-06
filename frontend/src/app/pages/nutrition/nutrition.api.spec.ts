@@ -32,46 +32,184 @@ describe('Nutrition meal plan API', () => {
 
   it('treats a 404 as the clean no-plan state', () => {
     fixture.detectChanges();
-    const request = http.expectOne(req => req.url.endsWith('/api/nutrition/meal-plan'));
+    const request = http.expectOne((req) => req.url.endsWith('/api/nutrition/meal-plan'));
     request.flush({ message: 'not found' }, { status: 404, statusText: 'Not Found' });
     expect(component.generated).toBe(false);
     expect(component.plan).toEqual([]);
     expect(component.planError).toBe('');
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain(translation.translate('nutritionGeneratePlan'));
-    expect(fixture.nativeElement.textContent).not.toContain(translation.translate('nutritionApiError'));
+    expect(fixture.nativeElement.textContent).toContain(
+      translation.translate('nutritionGeneratePlan'),
+    );
+    expect(fixture.nativeElement.textContent).not.toContain(
+      translation.translate('nutritionApiError'),
+    );
   });
 
   it('flattens the confirmed nested server plan, prefers returned totals, and shows its notice', () => {
     fixture.detectChanges();
-    const request = http.expectOne(req => req.url.endsWith('/api/nutrition/meal-plan'));
-    request.flush({ succeeded: true, message: 'ok', error: null, data: {
-      targetCalories: 3299, plannedCalories: 818.5, notice: 'خطة تجريبية',
-      createdAt: '2026-12-06T16:53:18', consumedCalories: 0, remainingCalories: 3299,
-      proteinConsumed: 0, carbsConsumed: 0, fatConsumed: 0,
-      proteinTarget: 224, carbsTarget: 395, fatTarget: 92,
-      meals: [
-        { mealType: 'Breakfast', scheduledTime: '08:00', remindMe: false, items: [{ id: 31, foodItemId: 13, foodName: 'Apple', quantityInGrams: 300, calories: 156, protein: 0.9, carbs: 42, fat: 0.6, isEaten: true }] },
-        { mealType: 'Lunch', scheduledTime: '14:00', remindMe: false, items: [{ id: 32, foodItemId: 1, foodName: 'Rice', quantityInGrams: 100, calories: 130, protein: 2.7, carbs: 28, fat: 0.3, isEaten: false }] },
-        { mealType: 'Snack', scheduledTime: '17:00', remindMe: false, items: [{ id: 33, foodItemId: 12, foodName: 'Bananas', quantityInGrams: 100, calories: 89, protein: 1.1, carbs: 22.8, fat: 0.3, isEaten: false }] },
-        { mealType: 'Dinner', scheduledTime: '20:00', remindMe: false, items: [{ id: 34, foodItemId: 5, foodName: 'Beans', quantityInGrams: 100, calories: 127, protein: 8, carbs: 22, fat: 0.5, isEaten: false }] },
-      ],
-    } });
+    const request = http.expectOne((req) => req.url.endsWith('/api/nutrition/meal-plan'));
+    request.flush({
+      succeeded: true,
+      message: 'ok',
+      error: null,
+      data: {
+        targetCalories: 3299,
+        plannedCalories: 818.5,
+        notice: 'خطة تجريبية',
+        createdAt: '2026-12-06T16:53:18',
+        consumedCalories: 0,
+        remainingCalories: 3299,
+        proteinConsumed: 0,
+        carbsConsumed: 0,
+        fatConsumed: 0,
+        proteinTarget: 224,
+        carbsTarget: 395,
+        fatTarget: 92,
+        meals: [
+          {
+            mealType: 'Breakfast',
+            scheduledTime: '08:00',
+            remindMe: false,
+            items: [
+              {
+                id: 31,
+                foodItemId: 13,
+                foodName: 'Apple',
+                quantityInGrams: 300,
+                calories: 156,
+                protein: 0.9,
+                carbs: 42,
+                fat: 0.6,
+                isEaten: true,
+              },
+            ],
+          },
+          {
+            mealType: 'Lunch',
+            scheduledTime: '14:00',
+            remindMe: false,
+            items: [
+              {
+                id: 32,
+                foodItemId: 1,
+                foodName: 'Rice',
+                quantityInGrams: 100,
+                calories: 130,
+                protein: 2.7,
+                carbs: 28,
+                fat: 0.3,
+                isEaten: false,
+              },
+            ],
+          },
+          {
+            mealType: 'Snack',
+            scheduledTime: '17:00',
+            remindMe: false,
+            items: [
+              {
+                id: 33,
+                foodItemId: 12,
+                foodName: 'Bananas',
+                quantityInGrams: 100,
+                calories: 89,
+                protein: 1.1,
+                carbs: 22.8,
+                fat: 0.3,
+                isEaten: false,
+              },
+            ],
+          },
+          {
+            mealType: 'Dinner',
+            scheduledTime: '20:00',
+            remindMe: false,
+            items: [
+              {
+                id: 34,
+                foodItemId: 5,
+                foodName: 'Beans',
+                quantityInGrams: 100,
+                calories: 127,
+                protein: 8,
+                carbs: 22,
+                fat: 0.5,
+                isEaten: false,
+              },
+            ],
+          },
+        ],
+      },
+    });
     expect(component.plan).toEqual([
-      { id: 31, meal: 'Breakfast', time: '08:00', food: 'Apple', quantity: 300, calories: 156, protein: 0.9, carbs: 42, fat: 0.6, eaten: true },
-      { id: 32, meal: 'Lunch', time: '14:00', food: 'Rice', quantity: 100, calories: 130, protein: 2.7, carbs: 28, fat: 0.3, eaten: false },
-      { id: 33, meal: 'Snack', time: '17:00', food: 'Bananas', quantity: 100, calories: 89, protein: 1.1, carbs: 22.8, fat: 0.3, eaten: false },
-      { id: 34, meal: 'Dinner', time: '20:00', food: 'Beans', quantity: 100, calories: 127, protein: 8, carbs: 22, fat: 0.5, eaten: false },
+      {
+        id: 31,
+        meal: 'Breakfast',
+        time: '08:00',
+        food: 'Apple',
+        quantity: 300,
+        calories: 156,
+        protein: 0.9,
+        carbs: 42,
+        fat: 0.6,
+        eaten: true,
+      },
+      {
+        id: 32,
+        meal: 'Lunch',
+        time: '14:00',
+        food: 'Rice',
+        quantity: 100,
+        calories: 130,
+        protein: 2.7,
+        carbs: 28,
+        fat: 0.3,
+        eaten: false,
+      },
+      {
+        id: 33,
+        meal: 'Snack',
+        time: '17:00',
+        food: 'Bananas',
+        quantity: 100,
+        calories: 89,
+        protein: 1.1,
+        carbs: 22.8,
+        fat: 0.3,
+        eaten: false,
+      },
+      {
+        id: 34,
+        meal: 'Dinner',
+        time: '20:00',
+        food: 'Beans',
+        quantity: 100,
+        calories: 127,
+        protein: 8,
+        carbs: 22,
+        fat: 0.5,
+        eaten: false,
+      },
     ]);
-    expect(component.groupedPlan.map(group => group.meal)).toEqual(['Breakfast', 'Lunch', 'Snack', 'Dinner']);
-    expect(component.mealLabel(component.groupedPlan[2].meal)).toBe(translation.translate('nutritionSnack'));
+    expect(component.groupedPlan.map((group) => group.meal)).toEqual([
+      'Breakfast',
+      'Lunch',
+      'Snack',
+      'Dinner',
+    ]);
+    expect(component.mealLabel(component.groupedPlan[2].meal)).toBe(
+      translation.translate('nutritionSnack'),
+    );
     expect(component.generated).toBe(true);
     expect(component.dailyTarget).toBe(3299);
     expect(component.proteinTarget).toBe(224);
     expect(component.consumedCalories).toBe(0);
     expect(component.caloriesRemaining).toBe(3299);
     expect(component.planNotice).toBe('خطة تجريبية');
-    expect(localStorage.getItem('healthy-life-nutrition-plan-v1')).toContain('"notice":"خطة تجريبية"');
+    expect(localStorage.getItem('healthy-life-nutrition-plan-v1')).toContain(
+      '"notice":"خطة تجريبية"',
+    );
   });
 
   it('posts selected backend IDs without date or userId and reports 400/415 clearly', async () => {
@@ -88,33 +226,93 @@ describe('Nutrition meal plan API', () => {
     component.dinnerReminder = true;
     component.snackReminder = true;
     component.profile = {
-      dateOfBirth: '2004-09-20', heightCm: 180, currentWeightKg: 80,
-      targetWeightKg: 75, gender: 1, activityLevel: 3, goal: 1,
+      dateOfBirth: '2004-09-20',
+      heightCm: 180,
+      currentWeightKg: 80,
+      targetWeightKg: 75,
+      gender: 1,
+      activityLevel: 3,
+      goal: 1,
     };
     component.planLoading = false;
+    fixture.detectChanges();
+    const initialPlanGet = http.expectOne(
+      (req) => req.url.endsWith('/api/nutrition/meal-plan') && req.method === 'GET',
+    );
+    initialPlanGet.flush({}, { status: 404, statusText: 'Not Found' });
     const pending = component.generatePlan();
     await Promise.resolve();
-    const getPlan = http.match(req => req.url.endsWith('/api/nutrition/meal-plan') && req.method === 'GET');
-    getPlan.forEach(req => req.flush({}, { status: 404, statusText: 'Not Found' }));
+    const getPlan = http.match(
+      (req) => req.url.endsWith('/api/nutrition/meal-plan') && req.method === 'GET',
+    );
+    getPlan.forEach((req) => req.flush({}, { status: 404, statusText: 'Not Found' }));
     const expectedFoods = [
-      { query: 'Egg', id: 3, name: 'Eggs' }, { query: 'Bread', id: 4, name: 'Bread' },
-      { query: 'Chicken', id: 2, name: 'Chicken' }, { query: 'Rice', id: 1, name: 'Rice' },
-      { query: 'Banana', id: 12, name: 'Bananas' }, { query: 'Yogurt', id: 7, name: 'Yogurt' }, { query: 'Potato', id: 10, name: 'Potato' },
+      { query: 'Eggs', id: 3, name: 'Eggs' },
+      { query: 'Bread', id: 4, name: 'Bread' },
+      { query: 'Chicken', id: 2, name: 'Chicken' },
+      { query: 'Rice', id: 1, name: 'Rice' },
+      { query: 'Bananas', id: 12, name: 'Bananas' },
+      { query: 'Yogurt', id: 7, name: 'Yogurt' },
+      { query: 'Potatoes', id: 10, name: 'Potato' },
     ];
-    const grouped: Record<string, typeof expectedFoods[number][]> = {};
+    const grouped: Record<string, (typeof expectedFoods)[number][]> = {};
     for (const food of expectedFoods) (grouped[food.query] ??= []).push(food);
     for (const query of Object.keys(grouped)) {
-      const matching = http.match(req => req.url.endsWith('/api/FoodSearch/foods') && req.params.get('query') === query);
+      const matching = http.match(
+        (req) => req.url.endsWith('/api/FoodSearch/foods') && req.params.get('query') === query,
+      );
       expect(matching).toHaveLength(grouped[query].length);
-      matching.forEach((lookup, index) => {
-        const match = grouped[query][index];
-        lookup.flush([{ id: match.id, name: match.name, category: 'Breakfast', caloriesPer100g: 100, proteinPer100g: 10, carbsPer100g: 10, fatPer100g: 10 }]);
-      });
+      matching.forEach((lookup, index) =>
+        lookup.flush(
+          query === 'Potatoes'
+            ? []
+            : [
+                {
+                  id: grouped[query][index].id,
+                  name: grouped[query][index].name,
+                  category: 'Breakfast',
+                  caloriesPer100g: 100,
+                  proteinPer100g: 10,
+                  carbsPer100g: 10,
+                  fatPer100g: 10,
+                },
+              ],
+        ),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    const fallbackGroups = [{ query: 'Potatoe', id: 10, name: 'Potato' }];
+    for (const food of fallbackGroups) {
+      const lookup = http.expectOne(
+        (req) =>
+          req.url.endsWith('/api/FoodSearch/foods') && req.params.get('query') === food.query,
+      );
+      lookup.flush([]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      http
+        .expectOne(
+          (req) =>
+            req.url.endsWith('/api/FoodSearch/foods') && req.params.get('query') === 'Potato',
+        )
+        .flush([
+          {
+            id: food.id,
+            name: food.name,
+            category: 'Lunch',
+            caloriesPer100g: 87,
+            proteinPer100g: 1.9,
+            carbsPer100g: 20,
+            fatPer100g: 0.1,
+          },
+        ]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
     }
     for (let i = 0; i < 5; i++) await Promise.resolve();
-    const lateGet = http.match(req => req.url.endsWith('/api/nutrition/meal-plan') && req.method === 'GET');
-    lateGet.forEach(req => req.flush({}, { status: 404, statusText: 'Not Found' }));
-    const request = http.expectOne(req => req.url.endsWith('/api/nutrition/meal-plan/generate'));
+    const lateGet = http.match(
+      (req) => req.url.endsWith('/api/nutrition/meal-plan') && req.method === 'GET',
+    );
+    lateGet.forEach((req) => req.flush({}, { status: 404, statusText: 'Not Found' }));
+    const request = http.expectOne((req) => req.url.endsWith('/api/nutrition/meal-plan/generate'));
     expect(request.request.method).toBe('POST');
     expect(request.request.body).toEqual({
       breakfast: { foodItemIds: [3, 4], mealTime: '07:30:00', isReminderEnabled: true },
@@ -132,8 +330,13 @@ describe('Nutrition meal plan API', () => {
 
   it('recalculates targets after a weight change and preserves that override after reload', () => {
     const profile = {
-      dateOfBirth: '2004-09-20', heightCm: 180, currentWeightKg: 80,
-      targetWeightKg: 75, gender: 1, activityLevel: 3, goal: 1,
+      dateOfBirth: '2004-09-20',
+      heightCm: 180,
+      currentWeightKg: 80,
+      targetWeightKg: 75,
+      gender: 1,
+      activityLevel: 3,
+      goal: 1,
     };
     localStorage.setItem('healthyLifeProfile', JSON.stringify(profile));
     component.loadProfile();
@@ -157,10 +360,24 @@ describe('Nutrition meal plan API', () => {
   });
 
   it('sends the eaten checkbox value and rolls back when the endpoint rejects it', () => {
-    component.plan = [{ id: 29, meal: 'Breakfast', time: '', food: 'Eggs', quantity: 100,
-      calories: 155, protein: 13, carbs: 1.1, fat: 11, eaten: false }];
+    component.plan = [
+      {
+        id: 29,
+        meal: 'Breakfast',
+        time: '',
+        food: 'Eggs',
+        quantity: 100,
+        calories: 155,
+        protein: 13,
+        carbs: 1.1,
+        fat: 11,
+        eaten: false,
+      },
+    ];
     component.toggleEaten(29, true);
-    const request = http.expectOne(req => req.url.endsWith('/api/nutrition/meal-plan/items/29/eaten'));
+    const request = http.expectOne((req) =>
+      req.url.endsWith('/api/nutrition/meal-plan/items/29/eaten'),
+    );
     expect(request.request.method).toBe('PUT');
     expect(request.request.body).toEqual({ isEaten: true });
     request.flush({}, { status: 415, statusText: 'Unsupported Media Type' });
