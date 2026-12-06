@@ -104,7 +104,7 @@ describe('VerifyEmail', () => {
 
     afterEach(() => localStorage.removeItem('healthyLifeAuth'));
 
-    it('signs in with the held credentials and opens the dashboard', () => {
+    it('signs in with the held credentials and opens Complete Profile', () => {
       const { component, http } = create('a@b.co');
       TestBed.inject(RegistrationCredentials).hold('a@b.co', 'Secret123');
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
@@ -115,7 +115,7 @@ describe('VerifyEmail', () => {
       expect(login.request.body).toEqual({ email: 'a@b.co', password: 'Secret123' });
       login.flush(session);
 
-      expect(navigate).toHaveBeenCalledWith('/dashboard');
+      expect(navigate).toHaveBeenCalledWith('/complete-profile');
       expect(JSON.parse(localStorage.getItem('healthyLifeAuth') ?? '{}').token).toBe('t');
       expect(TestBed.inject(RegistrationCredentials).take('a@b.co')).toBeNull();
       http.verify();

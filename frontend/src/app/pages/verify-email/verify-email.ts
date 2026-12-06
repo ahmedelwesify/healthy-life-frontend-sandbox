@@ -78,8 +78,9 @@ export class VerifyEmail {
 
   /**
    * Signs the new user in with the credentials held from the register form and
-   * opens the dashboard. When they are gone (page reload) or the login fails,
-   * nothing else happens: the success state and its Sign In link stay.
+   * opens the Complete Profile step (weight, height, goal), which continues to
+   * the dashboard. When the credentials are gone (page reload) or the login
+   * fails, nothing else happens: the success state and its Sign In link stay.
    */
   private signInAfterVerify(email: string): void {
     const held = this.credentials.take(email);
@@ -89,7 +90,7 @@ export class VerifyEmail {
     }
 
     this.auth.login(held.email, held.password).subscribe({
-      next: () => void this.router.navigateByUrl('/dashboard'),
+      next: () => void this.router.navigateByUrl('/complete-profile'),
       error: () => undefined,
     });
   }

@@ -89,5 +89,40 @@ jobs:
             --no-progress \
             --output table
 
+      # upload-batch writes index.html without a Cache-Control header, so a
+      # browser may reuse an old index.html from a previous build and keep
+      # loading the old bundles. Make the HTML revalidate on every load. The
+      # hashed js/css files are left alone: their names change with the build,
+      # so browsers can cache them for as long as they like.
+      - name: Make index.html revalidate
+        env:
+          AZURE_STORAGE_KEY: ${{ secrets.AZURE_STORAGE_KEY }}
+        run: |
+          set -euo pipefail
+          az storage blob update \
+            --account-name "$STORAGE_ACCOUNT" \
+            --auth-mode key \
+            --account-key "$AZURE_STORAGE_KEY" \
+            --container-name '$web' \
+            --name index.html \
+            --content-cache-control 'no-cache, must-revalidate' \
+            --output none
+
+          applied=$(az storage blob show \
+            --account-name "$STORAGE_ACCOUNT" \
+            --auth-mode key \
+            --account-key "$AZURE_STORAGE_KEY" \
+            --container-name '$web' \
+            --name index.html \
+            --query "properties.cacheControl" \
+            --output tsv)
+
+          echo "index.html Cache-Control: $applied"
+
+          if [ "$applied" != "no-cache, must-revalidate" ]; then
+            echo "::error::index.html is not revalidating (Cache-Control is '$applied'). Browsers can keep an old index.html after this deploy."
+            exit 1
+          fi
+
       - name: Report
         run: echo "Deployed to $SITE_URL"
