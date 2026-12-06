@@ -833,6 +833,16 @@ export class Nutrition implements OnInit, OnDestroy {
     return key ? this.t(key) : food;
   }
 
+  get groupedPlan(): { meal: string; items: PlannedMeal[] }[] {
+    const order = ['Breakfast', 'Lunch', 'Snack', 'Dinner'];
+    const groups = order
+      .map(meal => ({ meal, items: this.plan.filter(item => item.meal.toLowerCase() === meal.toLowerCase()) }))
+      .filter(group => group.items.length > 0);
+    const known = new Set(order.map(meal => meal.toLowerCase()));
+    const unknownMeals = [...new Set(this.plan.map(item => item.meal).filter(meal => !known.has(meal.toLowerCase())))];
+    return [...groups, ...unknownMeals.map(meal => ({ meal, items: this.plan.filter(item => item.meal === meal) }))];
+  }
+
   mealLabel(meal: string): string {
     const normalized = meal.trim().toLowerCase();
     const keys: Record<string, string> = {
@@ -1029,13 +1039,22 @@ export class Nutrition implements OnInit, OnDestroy {
       const resolved = await Promise.all(mealSelections.map(async meal => {
         const results = await Promise.all(meal.names.map(async name => {
           try {
-            const response = await this.http.get<unknown>(`${this.apiBase}/api/FoodSearch/foods`, {
-              params: { query: name },
-            }).toPromise();
-            const data = this.unwrapApi(response);
-            const items = Array.isArray(data) ? data : [];
-            const match = items.map(item => this.mapBackendFood(item))
-              .find((food): food is FoodResult => food !== null && this.sameFoodName(food.name, name));
+            const queries = this.foodLookupQueries(name);
+            let match: FoodResult | null = null;
+            for (const query of queries) {
+              try {
+                const response = await this.http.get<unknown>(`${this.apiBase}/api/FoodSearch/foods`, {
+                  params: { query },
+                }).toPromise();
+                const data = this.unwrapApi(response);
+                const items = Array.isArray(data) ? data : [];
+                match = items.map(item => this.mapBackendFood(item))
+                  .find((food): food is FoodResult => food !== null && this.sameFoodName(food.name, name)) ?? null;
+                if (match) break;
+              } catch {
+                // Try the next supported form of the selected name.
+              }
+            }
             return { name, id: match?.id ?? null };
           } catch {
             return { name, id: null };
@@ -1074,6 +1093,14 @@ export class Nutrition implements OnInit, OnDestroy {
       this.planLoading = false;
       this.cdr.markForCheck();
     }
+  }
+
+  private foodLookupQueries(name: string): string[] {
+    const trimmed = name.trim();
+    const singularEs = trimmed.replace(/es$/i, '');
+    const singularS = trimmed.replace(/s$/i, '');
+    const firstWord = trimmed.split(/\s+/)[0];
+    return [...new Set([trimmed, singularEs, singularS, firstWord].filter(Boolean))];
   }
 
   private toApiMealTime(time: string): string {

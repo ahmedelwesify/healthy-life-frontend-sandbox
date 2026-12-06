@@ -345,22 +345,24 @@
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let meal of plan">
-              <td><input type="checkbox" [checked]="meal.eaten" (change)="toggleEaten(meal.id, $any($event.target).checked)" [attr.aria-label]="t('nutritionMark') + foodLabel(meal.food) + t('nutritionAsEaten')"></td>
-              <td>{{ mealLabel(meal.meal) }}</td>
-              <td><input class="time-input" type="time" [ngModel]="meal.time" (ngModelChange)="updateTime(meal.id, $event)" [attr.aria-label]="t('nutritionTimeFor') + mealLabel(meal.meal)"></td>
-              <td>
-                <select class="food-input" [ngModel]="meal.food" (ngModelChange)="updateFood(meal.id, $event)" [attr.aria-label]="t('nutritionChooseFoodFor') + mealLabel(meal.meal)">
-                  <option *ngIf="!availableFoods.some(food => food.name === meal.food)" [value]="meal.food">{{ foodLabel(meal.food) }}</option>
-                  <option *ngFor="let food of availableFoods" [value]="food.name">{{ foodLabel(food.name) }}</option>
-                </select>
-              </td>
-              <td><input class="quantity-input" type="number" min="1" max="3000" [ngModel]="meal.quantity" (ngModelChange)="updateQuantity(meal.id, $event)" [attr.aria-label]="t('nutritionQuantityFor') + foodLabel(meal.food)"> g</td>
-              <td>{{ meal.calories | number:'1.0-0' }} kcal</td>
-              <td>{{ meal.protein | number:'1.0-1' }} g</td>
-              <td>{{ meal.carbs | number:'1.0-1' }} g</td>
-              <td>{{ meal.fat | number:'1.0-1' }} g</td>
-            </tr>
+            <ng-container *ngFor="let group of groupedPlan">
+              <tr *ngFor="let meal of group.items">
+                <td><input type="checkbox" [checked]="meal.eaten" (change)="toggleEaten(meal.id, $any($event.target).checked)" [attr.aria-label]="t('nutritionMark') + foodLabel(meal.food) + t('nutritionAsEaten')"></td>
+                <td>{{ mealLabel(group.meal) }}</td>
+                <td><input class="time-input" type="time" [ngModel]="meal.time" (ngModelChange)="updateTime(meal.id, $event)" [attr.aria-label]="t('nutritionTimeFor') + mealLabel(group.meal)"></td>
+                <td>
+                  <select class="food-input" [ngModel]="meal.food" (ngModelChange)="updateFood(meal.id, $event)" [attr.aria-label]="t('nutritionChooseFoodFor') + mealLabel(group.meal)">
+                    <option *ngIf="!availableFoods.some(food => food.name === meal.food)" [value]="meal.food">{{ foodLabel(meal.food) }}</option>
+                    <option *ngFor="let food of availableFoods" [value]="food.name">{{ foodLabel(food.name) }}</option>
+                  </select>
+                </td>
+                <td><input class="quantity-input" type="number" min="1" max="3000" [ngModel]="meal.quantity" (ngModelChange)="updateQuantity(meal.id, $event)" [attr.aria-label]="t('nutritionQuantityFor') + foodLabel(meal.food)"> g</td>
+                <td>{{ meal.calories | number:'1.0-0' }} kcal</td>
+                <td>{{ meal.protein | number:'1.0-1' }} g</td>
+                <td>{{ meal.carbs | number:'1.0-1' }} g</td>
+                <td>{{ meal.fat | number:'1.0-1' }} g</td>
+              </tr>
+            </ng-container>
           </tbody>
         </table>
       </div>
