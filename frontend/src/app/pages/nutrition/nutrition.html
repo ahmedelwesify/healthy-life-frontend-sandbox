@@ -380,9 +380,9 @@
       </div>
 
       <div class="meal-group" *ngFor="let meal of meals">
-        <ng-container *ngIf="foodsForMeal(meal).length > 0">
+        <ng-container *ngIf="foodsByMeal[meal].length > 0">
           <div class="meal-group-header"><h3>{{ mealLabel(meal) }}</h3><span>{{ mealCalories(meal) | number:'1.0-0' }} kcal</span></div>
-          <article class="logged-food-item" *ngFor="let food of foodsForMeal(meal)">
+          <article class="logged-food-item" *ngFor="let food of foodsByMeal[meal]">
             <img *ngIf="food.image" class="logged-food-icon logged-food-image" [src]="food.image" [alt]="food.name" loading="lazy">
             <span *ngIf="!food.image" class="logged-food-icon" aria-hidden="true">🥗</span>
             <div class="logged-food-details">

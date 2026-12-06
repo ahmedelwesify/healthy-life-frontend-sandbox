@@ -97,10 +97,9 @@ describe('Nutrition meal plan API', () => {
     const getPlan = http.match(req => req.url.endsWith('/api/nutrition/meal-plan') && req.method === 'GET');
     getPlan.forEach(req => req.flush({}, { status: 404, statusText: 'Not Found' }));
     const expectedFoods = [
-      { query: 'Eggs', id: 3, name: 'Eggs' }, { query: 'Bread', id: 4, name: 'Bread' },
+      { query: 'Egg', id: 3, name: 'Eggs' }, { query: 'Bread', id: 4, name: 'Bread' },
       { query: 'Chicken', id: 2, name: 'Chicken' }, { query: 'Rice', id: 1, name: 'Rice' },
-      { query: 'Eggs', id: 3, name: 'Eggs' },
-      { query: 'Bananas', id: 12, name: 'Bananas' }, { query: 'Yogurt', id: 7, name: 'Yogurt' },
+      { query: 'Banana', id: 12, name: 'Bananas' }, { query: 'Yogurt', id: 7, name: 'Yogurt' }, { query: 'Potato', id: 10, name: 'Potato' },
     ];
     const grouped: Record<string, typeof expectedFoods[number][]> = {};
     for (const food of expectedFoods) (grouped[food.query] ??= []).push(food);
@@ -112,11 +111,6 @@ describe('Nutrition meal plan API', () => {
         lookup.flush([{ id: match.id, name: match.name, category: 'Breakfast', caloriesPer100g: 100, proteinPer100g: 10, carbsPer100g: 10, fatPer100g: 10 }]);
       });
     }
-    const unresolvedPlural = http.expectOne(req => req.url.endsWith('/api/FoodSearch/foods') && req.params.get('query') === 'Potatoes');
-    unresolvedPlural.flush([]);
-    for (let i = 0; i < 5; i++) await Promise.resolve();
-    const singularPotato = http.expectOne(req => req.url.endsWith('/api/FoodSearch/foods') && req.params.get('query') === 'Potato');
-    singularPotato.flush([{ id: 10, name: 'Potato', category: 'Lunch', caloriesPer100g: 87, proteinPer100g: 1.9, carbsPer100g: 20, fatPer100g: 0.1 }]);
     for (let i = 0; i < 5; i++) await Promise.resolve();
     const lateGet = http.match(req => req.url.endsWith('/api/nutrition/meal-plan') && req.method === 'GET');
     lateGet.forEach(req => req.flush({}, { status: 404, statusText: 'Not Found' }));
