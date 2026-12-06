@@ -11,6 +11,7 @@ import {
 import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AuthError, AuthService } from '../../services/auth.service';
+import { RegistrationCredentials } from '../../services/registration-credentials';
 import { TranslationService } from '../../services/translation.service';
 
 const passwordMatchValidator: ValidatorFn = (
@@ -69,6 +70,7 @@ const notFutureDateValidator: ValidatorFn = (
 export class Register {
   private readonly translation = inject(TranslationService);
   private readonly auth = inject(AuthService);
+  private readonly credentials = inject(RegistrationCredentials);
 
   t(key: string): string {
     return this.translation.translate(key);
@@ -221,6 +223,8 @@ export class Register {
         next: () => {
           localStorage.setItem('healthyLifeRegistration', JSON.stringify(registrationData));
           this.auth.setPendingVerificationEmail(email);
+          // Memory only: lets the verify page sign the user in. Never stored.
+          this.credentials.hold(email, String(formValue.password));
           void this.router.navigate(['/verify-email']);
         },
         error: (error: unknown) => this.errorMessage.set(this.describe(error)),
