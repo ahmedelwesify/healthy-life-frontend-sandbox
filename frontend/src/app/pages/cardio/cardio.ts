@@ -1,7 +1,9 @@
-import { Component, inject, OnInit } from '@angular/core';
-import { DecimalPipe } from '@angular/common';
+import { ChangeDetectorRef, Component, inject, OnInit } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { CommonModule, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TranslationService } from '../../services/translation.service';
+import { environment } from '../../../environments/environment';
 
 interface CardioExercise {
 id: number;
@@ -24,20 +26,132 @@ calories: number | null;
 date: string;
 }
 
+interface CardioWeekDay {
+  date: string;
+  durationMinutes: number | null;
+}
+
+interface TodayCardio {
+  isDone: boolean;
+  durationMinutes: number | null;
+}
+
 @Component({
 selector: 'app-cardio',
 standalone: true,
-imports: [FormsModule, DecimalPipe],
+imports: [CommonModule, FormsModule, DecimalPipe],
 templateUrl: './cardio.html',
 styleUrl: './cardio.css',
 })
 export class Cardio implements OnInit {
 readonly translation = inject(TranslationService);
-
+private readonly http = inject(HttpClient);
+private readonly cdr = inject(ChangeDetectorRef);
+private readonly apiBase = environment.apiBase.replace(/\/+$/, '');
 private readonly activitiesStorageKey = 'healthyLifeCardioActivities';
+private todayState: TodayCardio | null = null;
+private weeklyDays: CardioWeekDay[] | null = null;
+private serverWeeklyTotal: number | null = null;
+isLoading = true;
+apiError = '';
 
 ngOnInit(): void {
   this.loadActivities();
+  this.loadCardioData();
+}
+
+private loadCardioData(): void {
+  this.isLoading = true;
+  this.apiError = '';
+  let pending = 2;
+  const finish = (): void => {
+    pending -= 1;
+    if (pending === 0) {
+      this.isLoading = false;
+      this.cdr.markForCheck();
+    }
+  };
+  this.http.get<unknown>(`${this.apiBase}/api/Cardio/today`).subscribe({
+    next: response => {
+      try { this.todayState = this.parseToday(response); }
+      catch { this.apiError = this.translation.translate('cardioApiReadError'); }
+      finish();
+    },
+    error: error => { this.apiError = this.getApiErrorMessage(error); finish(); },
+  });
+  this.http.get<unknown>(`${this.apiBase}/api/Cardio/weekly`).subscribe({
+    next: response => {
+      try {
+        const weekly = this.parseWeekly(response);
+        this.weeklyDays = weekly.days;
+        this.serverWeeklyTotal = weekly.totalMinutes;
+      } catch { this.apiError = this.translation.translate('cardioApiReadError'); }
+      finish();
+    },
+    error: error => { this.apiError = this.getApiErrorMessage(error); finish(); },
+  });
+}
+
+private unwrap(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const envelope = value as Record<string, unknown>;
+  if (envelope['succeeded'] === false) throw new Error('Cardio API request failed');
+  return 'data' in envelope ? envelope['data'] : value;
+}
+
+private parseToday(value: unknown): TodayCardio {
+  const data = this.unwrap(value);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid today cardio');
+  const row = data as Record<string, unknown>;
+  const isDone = row['isDone'];
+  const rawMinutes = row['durationMinutes'];
+  const durationMinutes = rawMinutes === null || rawMinutes === undefined ? null : Number(rawMinutes);
+  if (typeof isDone !== 'boolean' || (durationMinutes !== null && (!Number.isInteger(durationMinutes) || durationMinutes < 0))) {
+    throw new Error('Invalid today cardio shape');
+  }
+  return { isDone, durationMinutes };
+}
+
+private parseWeekly(value: unknown): { days: CardioWeekDay[]; totalMinutes: number } {
+  const data = this.unwrap(value);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid cardio weekly');
+  const row = data as Record<string, unknown>;
+  if (!Array.isArray(row['days'])) throw new Error('Invalid cardio days');
+  const totalMinutes = Number(row['totalMinutes']);
+  if (!Number.isFinite(totalMinutes) || totalMinutes < 0) throw new Error('Invalid cardio weekly total');
+  const days = row['days'].map((value): CardioWeekDay => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid cardio day');
+    const day = value as Record<string, unknown>;
+    const date = day['date'];
+    const raw = day['durationMinutes'];
+    const durationMinutes = raw === null || raw === undefined ? null : Number(raw);
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(date) ||
+        (durationMinutes !== null && (!Number.isInteger(durationMinutes) || durationMinutes < 0))) throw new Error('Invalid cardio day shape');
+    return { date: date.slice(0, 10), durationMinutes };
+  }).sort((a, b) => a.date.localeCompare(b.date));
+  return { days, totalMinutes };
+}
+
+private isApiFailure(value: unknown): boolean {
+  return !!value && typeof value === 'object' && !Array.isArray(value) &&
+    (value as Record<string, unknown>)['succeeded'] === false;
+}
+
+private getApiErrorMessage(error: unknown): string {
+  const status = (error as { status?: number } | null)?.status;
+  return status === 401 || status === 403
+    ? this.translation.translate('cardioApiAuthError')
+    : this.translation.translate('cardioApiError');
+}
+
+get todayDone(): boolean { return this.todayState?.isDone ?? false; }
+get todayDurationMinutes(): number | null { return this.todayState?.durationMinutes ?? null; }
+get weekDays(): CardioWeekDay[] { return this.weeklyDays ?? []; }
+get weekTotalMinutes(): number { return this.serverWeeklyTotal ?? 0; }
+
+private getLocalToday(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
 private loadActivities(): void {
@@ -181,7 +295,7 @@ selectedExercise: CardioExercise | null = null;
 // Activity Recording Fields
 activityDuration = 30;
 activityDistance: number | null = null;
-activityDate = new Date().toISOString().slice(0, 10);
+activityDate = this.getLocalToday();
 activityMessage = '';
 
 // User activity history is loaded from LocalStorage.
@@ -196,7 +310,7 @@ return this.recentActivities.reduce(
 }
 
 get totalDuration(): number {
-return this.recentActivities.reduce(
+return this.serverWeeklyTotal ?? this.recentActivities.reduce(
 (total, activity) => total + activity.duration,
 0
 );
@@ -534,7 +648,7 @@ this.selectedExercise = exercise;
 this.activityMessage = '';
 this.activityDuration = 30;
 this.activityDistance = null;
-this.activityDate = new Date().toISOString().slice(0, 10);
+this.activityDate = this.getLocalToday();
 }
 
 closeExerciseDetails(): void {
@@ -547,13 +661,17 @@ saveActivity(): void {
     return;
   }
 
-  if (!Number.isFinite(this.activityDuration) || this.activityDuration <= 0) {
+  if (!Number.isInteger(this.activityDuration) || this.activityDuration < 5 || this.activityDuration > 300) {
     this.activityMessage = this.translation.translate('cardioErrorDuration');
     return;
   }
 
   if (!this.activityDate) {
     this.activityMessage = this.translation.translate('cardioErrorDate');
+    return;
+  }
+  if (this.activityDate !== this.getLocalToday()) {
+    this.activityMessage = this.translation.translate('cardioTodayOnlyError');
     return;
   }
 
@@ -565,33 +683,71 @@ saveActivity(): void {
     return;
   }
 
-  const newActivity: CardioActivity = {
-    id: Date.now(),
-    exerciseName: this.selectedExercise.name,
-    duration: this.activityDuration,
-    distance: this.activityDistance,
-    calories: null,
-    date: this.activityDate,
+  const recordLocalDetails = (): boolean => {
+    const newActivity: CardioActivity = {
+      id: Date.now(), exerciseName: this.selectedExercise!.name,
+      duration: this.activityDuration, distance: this.activityDistance,
+      calories: null, date: this.activityDate,
+    };
+    const previousActivities = this.recentActivities;
+    this.recentActivities = [newActivity, ...previousActivities.filter(activity => activity.date !== newActivity.date)];
+    if (!this.persistActivities()) {
+      this.recentActivities = previousActivities;
+      this.activityMessage = this.translation.translate('cardioLocalDetailsSaveError');
+      return false;
+    }
+    return true;
   };
 
-  const previousActivities = this.recentActivities;
-  this.recentActivities = [newActivity, ...this.recentActivities];
-
-  if (!this.persistActivities()) {
-    this.recentActivities = previousActivities;
-    return;
-  }
-
   this.activityMessage = '';
-  this.selectedExercise = null;
-  this.activityDuration = 30;
-  this.activityDistance = null;
-  this.activityDate = new Date().toISOString().slice(0, 10);
+  this.http.put<unknown>(`${this.apiBase}/api/Cardio/today`, { durationMinutes: this.activityDuration }).subscribe({
+    next: response => {
+      if (this.isApiFailure(response)) {
+        this.activityMessage = this.translation.translate('cardioApiError');
+        this.cdr.markForCheck();
+        return;
+      }
+      if (!recordLocalDetails()) {
+        this.cdr.markForCheck();
+        return;
+      }
+      this.selectedExercise = null;
+      this.activityDuration = 30;
+      this.activityDistance = null;
+      this.activityDate = this.getLocalToday();
+      this.loadCardioData();
+      this.cdr.markForCheck();
+    },
+    error: error => {
+      this.activityMessage = this.getApiErrorMessage(error);
+      this.cdr.markForCheck();
+    },
+  });
+}
+
+deleteTodayActivity(): void {
+  if (!window.confirm(this.translation.translate('cardioConfirmDeleteToday'))) return;
+  this.apiError = '';
+  this.http.delete<unknown>(`${this.apiBase}/api/Cardio/today`).subscribe({
+    next: response => {
+      if (this.isApiFailure(response)) {
+        this.apiError = this.translation.translate('cardioApiError');
+        this.cdr.markForCheck();
+        return;
+      }
+      this.todayState = { isDone: false, durationMinutes: null };
+      this.recentActivities = this.recentActivities.filter(activity => activity.date !== this.getLocalToday());
+      this.persistActivities();
+      this.loadCardioData();
+      this.cdr.markForCheck();
+    },
+    error: error => { this.apiError = this.getApiErrorMessage(error); this.cdr.markForCheck(); },
+  });
 }
 
 // Activity Form
 updateDuration(value: number): void {
-this.activityDuration = Math.max(1, Number(value) || 1);
+this.activityDuration = Math.max(5, Math.min(300, Math.round(Number(value) || 5)));
 }
 
 updateDistance(value: number): void {

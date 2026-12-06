@@ -1278,3 +1278,23 @@ grid-template-columns: 1fr;
   .activity-row { grid-template-columns: 38px minmax(0, 1fr) 65px; gap: 9px; }
 }
 
+
+.activity-local-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--soft-bg, #fbfcfd);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.activity-local-note strong { color: var(--text); }
+.cardio-week-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+.cardio-week-day { display: grid; gap: 5px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; font-size: 12px; }
+.delete-today-button { margin-left: auto; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card-bg); color: var(--text); cursor: pointer; }
+@media (max-width: 700px) { .cardio-week-days { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

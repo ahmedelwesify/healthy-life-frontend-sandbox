@@ -53,6 +53,14 @@
 
   <section class="activity-summary">
 
+<div *ngIf="apiError" class="activity-error-message" role="alert">{{ apiError }}</div>
+<div *ngIf="isLoading" class="activity-local-note">{{ translation.translate('cardioLoading') }}</div>
+<div class="activity-local-note" *ngIf="!isLoading">
+  <strong>{{ todayDone ? translation.translate('cardioTodayDone') : translation.translate('cardioTodayEmpty') }}</strong>
+  <span *ngIf="todayDurationMinutes !== null"> · {{ todayDurationMinutes }} {{ translation.translate('cardioMinutes') }}</span>
+  <button *ngIf="todayDone" type="button" class="delete-today-button" (click)="deleteTodayActivity()">{{ translation.translate('cardioDeleteToday') }}</button>
+</div>
+
 
 <div class="section-heading">
   <div>
@@ -69,15 +77,15 @@
     <div>
       <h3>{{ totalCalories }}</h3>
       <p>{{ translation.translate('cardioTotalCalories') }}</p>
-      <small>{{ translation.translate('cardioCaloriesBurned') }}</small>
+      <small>{{ translation.translate('cardioLocalOnly') }}</small>
     </div>
   </div>
 
   <div class="activity-stat-card">
     <div class="stat-icon">⏱️</div>
     <div>
-      <h3>{{ totalDuration }}</h3>
-      <p>{{ translation.translate('cardioTotalDuration') }}</p>
+      <h3>{{ weekTotalMinutes }}</h3>
+      <p>{{ translation.translate('cardioWeeklyDuration') }}</p>
       <small>{{ translation.translate('cardioMinutes') }}</small>
     </div>
   </div>
@@ -87,7 +95,7 @@
     <div>
       <h3>{{ totalDistance | number:'1.1-1' }}</h3>
       <p>{{ translation.translate('cardioTotalDistance') }}</p>
-      <small>{{ translation.translate('cardioKilometers') }}</small>
+      <small>{{ translation.translate('cardioLocalOnly') }}</small>
     </div>
   </div>
 
@@ -96,12 +104,18 @@
     <div>
       <h3>{{ totalActivities }}</h3>
       <p>{{ translation.translate('cardioTotalActivities') }}</p>
-      <small>{{ translation.translate('cardioRecordedSessions') }}</small>
+      <small>{{ translation.translate('cardioLocalOnly') }}</small>
     </div>
   </div>
 
 </div>
 
+<div class="cardio-week-days" *ngIf="weekDays.length">
+  <div class="cardio-week-day" *ngFor="let day of weekDays">
+    <span>{{ day.date }}</span>
+    <strong>{{ day.durationMinutes === null ? '—' : day.durationMinutes + ' ' + translation.translate('cardioMinutes') }}</strong>
+  </div>
+</div>
 
   </section>
 
@@ -132,7 +146,7 @@
 
       <div class="activity-info">
         <h3>{{ translateExerciseName(activity.exerciseName) }}</h3>
-        <p>{{ activity.date }}</p>
+        <p>{{ activity.date }} · {{ translation.translate('cardioLocalOnly') }}</p>
       </div>
 
       <div class="activity-metric">
@@ -448,13 +462,15 @@
       <div class="form-group">
 
         <label for="activity-duration">
-          Duration ({{ translation.translate('cardioMinutes') }})
+          Duration ({{ translation.translate('cardioMinutes') }}, 5–300)
         </label>
 
         <input
           id="activity-duration"
           type="number"
-          min="1"
+          min="5"
+          max="300"
+          step="1"
           [value]="activityDuration"
           (input)="updateDuration(+$any($event.target).value)"
         />
@@ -503,7 +519,7 @@
         <span>🔥</span>
 
         <p>
-          {{ translation.translate('cardioCaloriesNotice') }}
+          {{ translation.translate('cardioCaloriesNotice') }} {{ translation.translate('cardioLocalOnlyNotice') }}
         </p>
       </div>
 
