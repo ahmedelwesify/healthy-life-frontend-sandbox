@@ -1,0 +1,71 @@
+<div class="auth-container">
+  <div class="auth-card">
+
+    <!-- Brand -->
+    <div class="brand">
+      <div class="brand-icon">✚</div>
+      <h1>Healthy<span>Life</span></h1>
+      <p>{{ t('authTagline') }}</p>
+    </div>
+
+    @if (verified()) {
+      <!-- Verified -->
+      <div class="auth-heading">
+        <h2>{{ t('verDoneTitle') }}</h2>
+        <p>{{ t('verDoneSub') }}</p>
+      </div>
+
+      <a class="submit-btn" routerLink="/login">{{ t('authSignIn') }}</a>
+    } @else {
+      <!-- Verification Heading -->
+      <div class="auth-heading">
+        <h2>{{ t('fpVerifyTitle') }}</h2>
+        <p>
+          {{ t('fpSentTo') }}
+          <strong>{{ email }}</strong>
+        </p>
+      </div>
+
+      <form class="auth-form" [formGroup]="codeForm" (ngSubmit)="onSubmit()">
+        <div class="form-group">
+          <label for="otp">{{ t('fpCode') }}</label>
+
+          <input
+            type="text"
+            id="otp"
+            name="otp"
+            class="code-input"
+            [placeholder]="t('phCode')"
+            autocomplete="one-time-code"
+            inputmode="numeric"
+            formControlName="otp"
+            required
+          />
+        </div>
+
+        @if (errorMessage()) {
+          <p class="form-error" role="alert">{{ errorMessage() }}</p>
+        }
+
+        <button
+          type="submit"
+          class="submit-btn"
+          [disabled]="submitting() || !email"
+          [attr.aria-busy]="submitting()"
+        >
+          {{ submitting() ? t('fpPleaseWait') : t('fpVerifyBtn') }}
+        </button>
+      </form>
+
+      <p class="switch-text">
+        <a routerLink="/register">{{ t('verBackRegister') }}</a>
+      </p>
+    }
+
+    <!-- Footer -->
+    <div class="footer-text">
+      {{ t('authFooter') }}
+    </div>
+
+  </div>
+</div>

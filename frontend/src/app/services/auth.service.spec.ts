@@ -1,0 +1,204 @@
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
+
+import { AuthError, AuthService, AuthUser } from './auth.service';
+import { environment } from '../../environments/environment';
+
+describe('AuthService', () => {
+  let service: AuthService;
+  let httpMock: HttpTestingController;
+
+  const apiBase = environment.apiBase.replace(/\/+$/, '');
+  const loginUrl = `${apiBase}/api/auth/login`;
+
+  const session: AuthUser = {
+    token: 'jwt-token',
+    userId: 'user-1',
+    userName: 'Ahmed Elwesify',
+    email: 'ahmed@example.com',
+    role: 'User',
+  };
+
+  function createService(): AuthService {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    httpMock = TestBed.inject(HttpTestingController);
+    return TestBed.inject(AuthService);
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    service = createService();
+  });
+
+  afterEach(() => {
+    httpMock.verify();
+    localStorage.clear();
+  });
+
+  it('posts the credentials to /api/auth/login', () => {
+    service.login('ahmed@example.com', 'secret123').subscribe();
+
+    const request = httpMock.expectOne(loginUrl);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({
+      email: 'ahmed@example.com',
+      password: 'secret123',
+    });
+
+    request.flush({
+      succeeded: true,
+      message: 'تم تسجيل الدخول بنجاح',
+      error: null,
+      data: session,
+    });
+  });
+
+  it('keeps the session from a camelCase response', () => {
+    let received: AuthUser | undefined;
+    service.login('ahmed@example.com', 'secret123').subscribe((user) => (received = user));
+
+    httpMock.expectOne(loginUrl).flush({
+      succeeded: true,
+      message: 'تم تسجيل الدخول بنجاح',
+      error: null,
+      data: session,
+    });
+
+    expect(received).toEqual(session);
+    expect(service.isLoggedIn()).toBe(true);
+    expect(service.getToken()).toBe('jwt-token');
+    expect(service.currentUser()?.userName).toBe('Ahmed Elwesify');
+    expect(JSON.parse(localStorage.getItem(AuthService.STORAGE_KEY) ?? '{}')).toEqual(session);
+  });
+
+  it('accepts a PascalCase response from the API', () => {
+    let received: AuthUser | undefined;
+    service.login('ahmed@example.com', 'secret123').subscribe((user) => (received = user));
+
+    httpMock.expectOne(loginUrl).flush({
+      Succeeded: true,
+      Message: 'تم تسجيل الدخول بنجاح',
+      Error: null,
+      Data: {
+        Token: 'jwt-token',
+        UserId: 'user-1',
+        UserName: 'Ahmed Elwesify',
+        Email: 'ahmed@example.com',
+        Role: 'User',
+      },
+    });
+
+    expect(received).toEqual(session);
+    expect(service.getToken()).toBe('jwt-token');
+  });
+
+  it('restores a saved session on startup', () => {
+    localStorage.setItem(AuthService.STORAGE_KEY, JSON.stringify(session));
+
+    const restored = createService();
+
+    expect(restored.isLoggedIn()).toBe(true);
+    expect(restored.getToken()).toBe('jwt-token');
+    expect(restored.currentUser()?.email).toBe('ahmed@example.com');
+  });
+
+  it('starts signed out when the saved session is broken', () => {
+    localStorage.setItem(AuthService.STORAGE_KEY, '{not valid json');
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const restored = createService();
+
+    expect(restored.isLoggedIn()).toBe(false);
+    expect(restored.getToken()).toBeNull();
+    consoleError.mockRestore();
+  });
+
+  it('throws AuthError with the API message when the login is rejected', () => {
+    let error: unknown;
+    service
+      .login('ahmed@example.com', 'wrong')
+      .subscribe({ error: (value: unknown) => (error = value) });
+
+    httpMock.expectOne(loginUrl).flush(
+      {
+        succeeded: false,
+        message: 'حدث خطأ اثناء معالجة الطلب',
+        error: ['البريد الإلكتروني أو كلمة السر غير صحيحة'],
+        data: null,
+      },
+      { status: 400, statusText: 'Bad Request' },
+    );
+
+    expect(error).toBeInstanceOf(AuthError);
+    expect((error as AuthError).message).toBe('البريد الإلكتروني أو كلمة السر غير صحيحة');
+    expect((error as AuthError).status).toBe(400);
+    expect(service.isLoggedIn()).toBe(false);
+    expect(localStorage.getItem(AuthService.STORAGE_KEY)).toBeNull();
+  });
+
+  it('throws AuthError when a 200 response says succeeded: false', () => {
+    let error: unknown;
+    service
+      .login('ahmed@example.com', 'secret123')
+      .subscribe({ error: (value: unknown) => (error = value) });
+
+    httpMock.expectOne(loginUrl).flush({
+      succeeded: false,
+      message: 'حدث خطأ اثناء معالجة الطلب',
+      error: ['الحساب موقوف'],
+      data: null,
+    });
+
+    expect(error).toBeInstanceOf(AuthError);
+    expect((error as AuthError).message).toBe('الحساب موقوف');
+    expect(service.isLoggedIn()).toBe(false);
+  });
+
+  it('throws AuthError when the envelope carries no token', () => {
+    let error: unknown;
+    service
+      .login('ahmed@example.com', 'secret123')
+      .subscribe({ error: (value: unknown) => (error = value) });
+
+    httpMock.expectOne(loginUrl).flush({
+      succeeded: true,
+      message: 'تم تسجيل الدخول بنجاح',
+      error: null,
+      data: { userId: 'user-1', userName: 'Ahmed Elwesify' },
+    });
+
+    expect(error).toBeInstanceOf(AuthError);
+    expect(service.isLoggedIn()).toBe(false);
+  });
+
+  it('reports an unreachable backend with status 0', () => {
+    let error: unknown;
+    service
+      .login('ahmed@example.com', 'secret123')
+      .subscribe({ error: (value: unknown) => (error = value) });
+
+    httpMock.expectOne(loginUrl).error(new ProgressEvent('error'));
+
+    expect(error).toBeInstanceOf(AuthError);
+    expect((error as AuthError).status).toBe(0);
+    expect((error as AuthError).message).toBe('');
+  });
+
+  it('logout clears the session from memory and storage', () => {
+    localStorage.setItem(AuthService.STORAGE_KEY, JSON.stringify(session));
+    const signedIn = createService();
+
+    signedIn.logout();
+
+    expect(signedIn.isLoggedIn()).toBe(false);
+    expect(signedIn.getToken()).toBeNull();
+    expect(localStorage.getItem(AuthService.STORAGE_KEY)).toBeNull();
+  });
+});
