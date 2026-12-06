@@ -108,21 +108,31 @@ jobs:
             --content-cache-control 'no-cache, must-revalidate' \
             --output none
 
-          applied=$(az storage blob show \
-            --account-name "$STORAGE_ACCOUNT" \
-            --auth-mode key \
-            --account-key "$AZURE_STORAGE_KEY" \
-            --container-name '$web' \
-            --name index.html \
-            --query "properties.cacheControl" \
-            --output tsv)
+          expected='no-cache, must-revalidate'
+          applied=''
+          for attempt in 1 2 3 4 5 6; do
+            applied=$(az storage blob show \
+              --account-name "$STORAGE_ACCOUNT" \
+              --auth-mode key \
+              --account-key "$AZURE_STORAGE_KEY" \
+              --container-name '$web' \
+              --name index.html \
+              --query "properties.contentSettings.cacheControl" \
+              --output tsv) || applied=''
 
-          echo "index.html Cache-Control: $applied"
+            echo "index.html Cache-Control check $attempt/6: ${applied:-<empty>}"
+            if [ "$applied" = "$expected" ]; then
+              echo "index.html Cache-Control verified: $applied"
+              exit 0
+            fi
 
-          if [ "$applied" != "no-cache, must-revalidate" ]; then
-            echo "::error::index.html is not revalidating (Cache-Control is '$applied'). Browsers can keep an old index.html after this deploy."
-            exit 1
-          fi
+            if [ "$attempt" -lt 6 ]; then
+              sleep $((attempt * 5))
+            fi
+          done
+
+          echo "::error::index.html Cache-Control did not become '$expected' after retries (last value: '${applied:-<empty>}')."
+          exit 1
 
       - name: Report
         run: echo "Deployed to $SITE_URL"
