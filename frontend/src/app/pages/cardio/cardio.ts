@@ -20,6 +20,7 @@ image: string;
 interface CardioActivity {
 id: number;
 exerciseName: string;
+intensity: CardioExercise['type'];
 duration: number;
 distance: number | null;
 calories: number | null;
@@ -173,10 +174,19 @@ private loadActivities(): void {
         return !!item &&
           typeof item.id === 'number' &&
           typeof item.exerciseName === 'string' &&
+          (item.intensity === undefined || item.intensity === 'Low Impact' || item.intensity === 'Moderate' || item.intensity === 'High Intensity') &&
           typeof item.duration === 'number' &&
           (item.distance === null || typeof item.distance === 'number') &&
           (item.calories === null || typeof item.calories === 'number') &&
           typeof item.date === 'string';
+      })
+      .map(activity => {
+        const intensity = activity.intensity ?? 'Moderate';
+        return {
+          ...activity,
+          intensity,
+          calories: activity.calories ?? this.estimateCalories(intensity, activity.duration),
+        };
       })
       .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   } catch {
@@ -302,11 +312,35 @@ activityMessage = '';
 recentActivities: CardioActivity[] = [];
 
 // Activity Summary
-get totalCalories(): number {
-return this.recentActivities.reduce(
-(total, activity) => total + (activity.calories ?? 0),
-0
-);
+get totalCalories(): number | null {
+  if (!this.recentActivities.length || this.recentActivities.some(activity => activity.calories === null)) return null;
+  return this.recentActivities.reduce((total, activity) => total + activity.calories!, 0);
+}
+
+get caloriesSummaryLabel(): string {
+  return this.totalCalories === null
+    ? this.translation.translate('cardioCaloriesNotTracked')
+    : this.translation.translate('cardioCaloriesLocalEstimate');
+}
+
+private readProfileWeightKg(): number | null {
+  try {
+    const profile = JSON.parse(localStorage.getItem('healthyLifeProfile') ?? 'null') as { currentWeightKg?: unknown; weight?: unknown } | null;
+    const rawWeight = profile?.currentWeightKg ?? profile?.weight;
+    const weight = Number(rawWeight);
+    return Number.isFinite(weight) && weight >= 20 && weight <= 300 ? weight : null;
+  } catch { return null; }
+}
+
+private estimateCalories(type: CardioExercise['type'], durationMinutes: number): number | null {
+  const weightKg = this.readProfileWeightKg();
+  if (weightKg === null) return null;
+  const metByIntensity: Record<CardioExercise['type'], number> = {
+    'Low Impact': 3.5,
+    Moderate: 5,
+    'High Intensity': 8.5,
+  };
+  return Math.round(0.0175 * metByIntensity[type] * weightKg * durationMinutes);
 }
 
 get totalDuration(): number {
@@ -683,31 +717,36 @@ saveActivity(): void {
     return;
   }
 
-  const recordLocalDetails = (): boolean => {
-    const newActivity: CardioActivity = {
-      id: Date.now(), exerciseName: this.selectedExercise!.name,
-      duration: this.activityDuration, distance: this.activityDistance,
-      calories: null, date: this.activityDate,
-    };
-    const previousActivities = this.recentActivities;
-    this.recentActivities = [newActivity, ...previousActivities.filter(activity => activity.date !== newActivity.date)];
-    if (!this.persistActivities()) {
-      this.recentActivities = previousActivities;
-      this.activityMessage = this.translation.translate('cardioLocalDetailsSaveError');
-      return false;
-    }
-    return true;
+  const newActivity: CardioActivity = {
+    id: Date.now(), exerciseName: this.selectedExercise.name, intensity: this.selectedExercise.type,
+    duration: this.activityDuration, distance: this.activityDistance,
+    calories: this.estimateCalories(this.selectedExercise.type, this.activityDuration), date: this.activityDate,
   };
+  const previousActivities = this.recentActivities;
+  const todayLocalMinutes = previousActivities
+    .filter(activity => activity.date === this.activityDate)
+    .reduce((total, activity) => total + activity.duration, 0);
+  const todayServerMinutes = this.todayState?.durationMinutes ?? 0;
+  const totalTodayMinutes = Math.max(todayLocalMinutes, todayServerMinutes) + this.activityDuration;
+  if (totalTodayMinutes > 300) {
+    this.activityMessage = this.translation.translate('cardioDailyDurationLimitError');
+    this.cdr.markForCheck();
+    return;
+  }
+  this.recentActivities = [newActivity, ...previousActivities];
+  if (!this.persistActivities()) {
+    this.recentActivities = previousActivities;
+    this.cdr.markForCheck();
+    return;
+  }
 
   this.activityMessage = '';
-  this.http.put<unknown>(`${this.apiBase}/api/Cardio/today`, { durationMinutes: this.activityDuration }).subscribe({
+  this.http.put<unknown>(`${this.apiBase}/api/Cardio/today`, { durationMinutes: totalTodayMinutes }).subscribe({
     next: response => {
       if (this.isApiFailure(response)) {
         this.activityMessage = this.translation.translate('cardioApiError');
-        this.cdr.markForCheck();
-        return;
-      }
-      if (!recordLocalDetails()) {
+        this.recentActivities = previousActivities;
+        this.persistActivities();
         this.cdr.markForCheck();
         return;
       }
@@ -720,6 +759,8 @@ saveActivity(): void {
     },
     error: error => {
       this.activityMessage = this.getApiErrorMessage(error);
+      this.recentActivities = previousActivities;
+      this.persistActivities();
       this.cdr.markForCheck();
     },
   });

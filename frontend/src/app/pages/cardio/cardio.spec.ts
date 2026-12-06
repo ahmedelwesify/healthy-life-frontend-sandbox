@@ -15,6 +15,7 @@ describe('Cardio', () => {
       providers: [provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
 
+    localStorage.clear();
     fixture = TestBed.createComponent(Cardio);
     component = fixture.componentInstance;
     http = TestBed.inject(HttpTestingController);
@@ -24,7 +25,7 @@ describe('Cardio', () => {
     await fixture.whenStable();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => { http.verify(); localStorage.clear(); });
 
   it('parses the empty today and weekly envelopes', () => {
     expect(component.todayDone).toBe(false);
@@ -52,15 +53,55 @@ describe('Cardio', () => {
     expect(component.todayDone).toBe(true);
     expect(component.todayDurationMinutes).toBe(40);
     expect(component.recentActivities[0].distance).toBe(3.5);
+    expect(component.recentActivities[0].intensity).toBe('Low Impact');
     expect(component.weekDays).toHaveLength(7);
     expect(component.weekTotalMinutes).toBe(40);
+  });
+
+  it('keeps multiple local sessions for one day and PUTs their summed duration', () => {
+    const today = component['getLocalToday']();
+    component['todayState'] = { isDone: true, durationMinutes: 30 };
+    component.recentActivities = [{ id: 1, exerciseName: 'Treadmill Walking', intensity: 'Low Impact', duration: 30, distance: 3.8, calories: null, date: today }];
+    localStorage.setItem('healthyLifeCardioActivities', JSON.stringify(component.recentActivities));
+    component.selectedExercise = component.exercises[1];
+    component.activityDuration = 20;
+    component.activityDate = today;
+    component.saveActivity();
+    const request = http.expectOne(request => request.url.endsWith('/api/Cardio/today') && request.method === 'PUT');
+    expect(request.request.body).toEqual({ durationMinutes: 50 });
+    expect(component.recentActivities).toHaveLength(2);
+    request.flush({ succeeded: true, data: null });
+    http.expectOne(request => request.url.endsWith('/api/Cardio/today') && request.method === 'GET')
+      .flush({ succeeded: true, data: { isDone: true, durationMinutes: 50 } });
+    http.expectOne(request => request.url.endsWith('/api/Cardio/weekly') && request.method === 'GET')
+      .flush({ succeeded: true, data: { days: [], totalMinutes: 50 } });
+    const reloaded = JSON.parse(localStorage.getItem('healthyLifeCardioActivities') ?? '[]');
+    expect(reloaded).toHaveLength(2);
+    expect(reloaded.map((activity: { duration: number }) => activity.duration).sort()).toEqual([20, 30]);
+    component.recentActivities = [];
+    component['loadActivities']();
+    expect(component.recentActivities).toHaveLength(2);
+    expect(component.weekTotalMinutes).toBe(50);
+  });
+
+  it('rejects a daily total above the API limit without losing existing history', () => {
+    const today = component['getLocalToday']();
+    component['todayState'] = { isDone: true, durationMinutes: 290 };
+    component.recentActivities = [{ id: 1, exerciseName: 'Treadmill Walking', intensity: 'Low Impact', duration: 290, distance: null, calories: null, date: today }];
+    component.selectedExercise = component.exercises[0];
+    component.activityDuration = 20;
+    component.activityDate = today;
+    component.saveActivity();
+    expect(component.recentActivities).toHaveLength(1);
+    expect(component.activityMessage).toBeTruthy();
+    http.expectNone(request => request.method === 'PUT');
   });
 
   it('deletes only the server today record through the supported endpoint', () => {
     const today = component['getLocalToday']();
     component.recentActivities = [
-      { id: 1, exerciseName: 'Running', duration: 40, distance: 3, calories: null, date: today },
-      { id: 2, exerciseName: 'Walking', duration: 25, distance: null, calories: null, date: '2026-12-05' },
+      { id: 1, exerciseName: 'Running', intensity: 'High Intensity', duration: 40, distance: 3, calories: null, date: today },
+      { id: 2, exerciseName: 'Walking', intensity: 'Low Impact', duration: 25, distance: null, calories: null, date: '2026-12-05' },
     ];
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     component.deleteTodayActivity();
@@ -72,6 +113,16 @@ describe('Cardio', () => {
       .flush({ succeeded: true, data: { isDone: false, durationMinutes: null } });
     http.expectOne(request => request.url.endsWith('/api/Cardio/weekly') && request.method === 'GET')
       .flush({ succeeded: true, data: { days: [], totalMinutes: 0 } });
+  });
+
+  it('shows not tracked without a saved weight and a local estimate when weight exists', () => {
+    component.selectedExercise = component.exercises[2];
+    component.activityDuration = 30;
+    expect(component['estimateCalories']('Moderate', 30)).toBeNull();
+    localStorage.setItem('healthyLifeProfile', JSON.stringify({ currentWeightKg: 80 }));
+    expect(component['estimateCalories']('Moderate', 30)).toBe(210);
+    expect(component.translation.translate('cardioCaloriesNotTracked')).not.toBe('cardioCaloriesNotTracked');
+    expect(component.translation.translate('cardioCaloriesEstimate')).not.toBe('cardioCaloriesEstimate');
   });
 
   it('rejects duration outside the supported API bounds', () => {
