@@ -37,6 +37,31 @@ interface TodayCardio {
   durationMinutes: number | null;
 }
 
+// Treadmill walking MET bands from the 2024 Adult Compendium of Physical Activities.
+// https://pacompendium.com/wp-content/uploads/2024/01/2024-adult-compendium_1_2024.pdf (codes 17342-17366)
+const TREADMILL_WALKING_MET_BANDS: ReadonlyArray<{ minSpeedKmh: number; maxSpeedKmh: number; met: number }> = [
+  { minSpeedKmh: 0, maxSpeedKmh: 3.99, met: 3.0 },
+  { minSpeedKmh: 4.0, maxSpeedKmh: 4.7, met: 3.5 },
+  { minSpeedKmh: 4.8, maxSpeedKmh: 5.5, met: 3.8 },
+  { minSpeedKmh: 5.6, maxSpeedKmh: 6.3, met: 4.8 },
+  { minSpeedKmh: 6.4, maxSpeedKmh: 7.1, met: 5.8 },
+  { minSpeedKmh: 7.2, maxSpeedKmh: 7.9, met: 6.8 },
+  { minSpeedKmh: 8.0, maxSpeedKmh: 8.9, met: 8.3 },
+  { minSpeedKmh: 9.0, maxSpeedKmh: 10.0, met: 9.8 },
+  { minSpeedKmh: 10.1, maxSpeedKmh: Number.POSITIVE_INFINITY, met: 11.0 },
+];
+
+const LEVEL_WALKING_MET_BANDS: ReadonlyArray<{ minSpeedKmh: number; maxSpeedKmh: number; met: number }> = [
+  { minSpeedKmh: 0, maxSpeedKmh: 3.99, met: 3.0 },
+  { minSpeedKmh: 4.0, maxSpeedKmh: 4.7, met: 3.5 },
+  { minSpeedKmh: 4.8, maxSpeedKmh: 5.5, met: 3.8 },
+  { minSpeedKmh: 5.6, maxSpeedKmh: 6.3, met: 4.8 },
+  { minSpeedKmh: 6.4, maxSpeedKmh: 7.1, met: 5.8 },
+  { minSpeedKmh: 7.2, maxSpeedKmh: 7.9, met: 7.0 },
+  { minSpeedKmh: 8.0, maxSpeedKmh: 8.9, met: 8.5 },
+  { minSpeedKmh: 9.0, maxSpeedKmh: 10.0, met: 9.8 },
+  { minSpeedKmh: 10.1, maxSpeedKmh: Number.POSITIVE_INFINITY, met: 11.0 },
+];
 @Component({
 selector: 'app-cardio',
 standalone: true,
@@ -140,9 +165,9 @@ private isApiFailure(value: unknown): boolean {
 
 private getApiErrorMessage(error: unknown): string {
   const status = (error as { status?: number } | null)?.status;
-  return status === 401 || status === 403
-    ? this.translation.translate('cardioApiAuthError')
-    : this.translation.translate('cardioApiError');
+  if (status === 400) return this.translation.translate('cardioApiValidationError');
+  if (status === 401 || status === 403) return this.translation.translate('cardioApiAuthError');
+  return this.translation.translate('cardioApiError');
 }
 
 get todayDone(): boolean { return this.todayState?.isDone ?? false; }
@@ -185,7 +210,7 @@ private loadActivities(): void {
         return {
           ...activity,
           intensity,
-          calories: activity.calories ?? this.estimateCalories(intensity, activity.duration),
+          calories: activity.calories ?? this.estimateCalories(intensity, activity.duration, activity.distance, activity.exerciseName),
         };
       })
       .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
@@ -332,15 +357,27 @@ private readProfileWeightKg(): number | null {
   } catch { return null; }
 }
 
-private estimateCalories(type: CardioExercise['type'], durationMinutes: number): number | null {
+private estimateCalories(type: CardioExercise['type'], durationMinutes: number, distanceKm: number | null = null, exerciseName = ''): number | null {
   const weightKg = this.readProfileWeightKg();
   if (weightKg === null) return null;
-  const metByIntensity: Record<CardioExercise['type'], number> = {
-    'Low Impact': 3.5,
-    Moderate: 5,
-    'High Intensity': 8.5,
-  };
-  return Math.round(0.0175 * metByIntensity[type] * weightKg * durationMinutes);
+  let met: number;
+  const normalizedExerciseName = exerciseName.toLowerCase();
+  const isTreadmillWalk = normalizedExerciseName === 'treadmill walking';
+  const isLevelOutdoorWalk = normalizedExerciseName === 'outdoor walking';
+  if (distanceKm !== null && distanceKm > 0 && durationMinutes > 0 && (isTreadmillWalk || isLevelOutdoorWalk)) {
+    const speedKmh = Math.round((distanceKm / (durationMinutes / 60)) * 10) / 10;
+    const walkingBands = isTreadmillWalk ? TREADMILL_WALKING_MET_BANDS : LEVEL_WALKING_MET_BANDS;
+    met = walkingBands.find(band => speedKmh >= band.minSpeedKmh && speedKmh <= band.maxSpeedKmh)?.met
+      ?? walkingBands[walkingBands.length - 1].met;
+  } else {
+    const metByIntensity: Record<CardioExercise['type'], number> = {
+      'Low Impact': 3.5,
+      Moderate: 5,
+      'High Intensity': 8.5,
+    };
+    met = metByIntensity[type];
+  }
+  return Math.round(0.0175 * met * weightKg * durationMinutes);
 }
 
 get totalDuration(): number {
@@ -720,7 +757,7 @@ saveActivity(): void {
   const newActivity: CardioActivity = {
     id: Date.now(), exerciseName: this.selectedExercise.name, intensity: this.selectedExercise.type,
     duration: this.activityDuration, distance: this.activityDistance,
-    calories: this.estimateCalories(this.selectedExercise.type, this.activityDuration), date: this.activityDate,
+    calories: this.estimateCalories(this.selectedExercise.type, this.activityDuration, this.activityDistance, this.selectedExercise.name), date: this.activityDate,
   };
   const previousActivities = this.recentActivities;
   const todayLocalMinutes = previousActivities
