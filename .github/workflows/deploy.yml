@@ -1,0 +1,93 @@
+# Build the Angular frontend and publish it to the Azure Storage static website.
+#
+# Runs on every push to main, and can also be started by hand from the Actions
+# tab (Run workflow). No local machine is involved: GitHub builds the app and
+# uploads the output to the $web container of the storage account.
+#
+# One-time setup: add the storage account access key as the repository secret
+# AZURE_STORAGE_KEY (Settings -> Secrets and variables -> Actions -> New
+# repository secret). Get the key in the Azure portal: storage account
+# healthylifefe2026 -> Security + networking -> Access keys -> key1 -> key.
+
+name: Deploy frontend to Azure
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# Never let two deploys write to $web at the same time.
+concurrency:
+  group: deploy-frontend
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # `npm run build` writes the app here (Angular's default dist/<project>/browser,
+  # because angular.json sets no outputPath). Paths are relative to the repo root.
+  BUILD_DIR: frontend/dist/healthy-life/browser
+  STORAGE_ACCOUNT: healthylifefe2026
+  SITE_URL: https://healthylifefe2026.z1.web.core.windows.net/
+
+jobs:
+  deploy:
+    name: Build and upload to $web
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          # Angular 21.2 requires ^20.19.0 || ^22.12.0 || >=24.0.0
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+
+      - name: Check the build output
+        run: |
+          if [ ! -f "$BUILD_DIR/index.html" ]; then
+            echo "::error::No index.html at $BUILD_DIR - the build output path changed. Nothing was uploaded."
+            ls -R frontend/dist | head -40
+            exit 1
+          fi
+          echo "Uploading from $BUILD_DIR"
+          ls -1 "$BUILD_DIR"
+
+      - name: Check the storage key secret
+        env:
+          AZURE_STORAGE_KEY: ${{ secrets.AZURE_STORAGE_KEY }}
+        run: |
+          if [ -z "$AZURE_STORAGE_KEY" ]; then
+            echo "::error::Repository secret AZURE_STORAGE_KEY is missing or empty. Add it in Settings -> Secrets and variables -> Actions. Nothing was uploaded."
+            exit 1
+          fi
+
+      - name: Upload to the $web container
+        env:
+          AZURE_STORAGE_KEY: ${{ secrets.AZURE_STORAGE_KEY }}
+        run: |
+          az storage blob upload-batch \
+            --account-name "$STORAGE_ACCOUNT" \
+            --auth-mode key \
+            --account-key "$AZURE_STORAGE_KEY" \
+            --destination '$web' \
+            --source "$BUILD_DIR" \
+            --overwrite true \
+            --no-progress \
+            --output table
+
+      - name: Report
+        run: echo "Deployed to $SITE_URL"
