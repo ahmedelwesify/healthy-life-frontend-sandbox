@@ -106,7 +106,7 @@
           <form class="custom-water-form" (ngSubmit)="addCustomWater()">
             <label for="customAmount">{{ t('waterCustomAmount') }}</label>
             <div class="custom-input-row">
-              <input id="customAmount" name="customAmount" type="number" min="1" step="1" [(ngModel)]="customAmount" required placeholder="{{ t('waterEnterAmount') }}" />
+              <input id="customAmount" name="customAmount" type="number" min="50" max="2000" step="1" [(ngModel)]="customAmount" required placeholder="{{ t('waterEnterAmount') }}" />
               <span class="input-unit">ml</span>
               <button type="submit" class="primary-button">+ {{ t('waterAddButton') }}</button>
             </div>

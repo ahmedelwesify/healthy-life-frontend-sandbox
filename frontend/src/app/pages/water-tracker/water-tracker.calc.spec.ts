@@ -1,133 +1,116 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslationService } from '../../services/translation.service';
 import { WaterTracker } from './water-tracker';
 
-describe('WaterTracker calculations', () => {
+describe('WaterTracker calculations and API integration', () => {
   let translation: TranslationService;
+  let httpTesting: HttpTestingController;
+  const baseUrl = 'https://healthyplatform-api-mohamed-btawh9crdjbgh6cs.spaincentral-01.azurewebsites.net';
 
-  function create(): WaterTracker {
+  async function create(today: object = [], weekly: object = []): Promise<WaterTracker> {
     const component = TestBed.createComponent(WaterTracker).componentInstance;
     component.ngOnInit();
+    httpTesting.expectOne(`${baseUrl}/api/Water/today`).flush(today);
+    httpTesting.expectOne(`${baseUrl}/api/Water/weekly`).flush(weekly);
     return component;
   }
 
-  function dateKey(date: Date): string {
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const d = String(date.getDate()).padStart(2, '0');
-    return `${date.getFullYear()}-${m}-${d}`;
-  }
-
   beforeEach(() => {
+    TestBed.resetTestingModule();
     localStorage.clear();
-    TestBed.configureTestingModule({ imports: [WaterTracker] });
+    TestBed.configureTestingModule({
+      imports: [WaterTracker],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
     translation = TestBed.inject(TranslationService);
+    httpTesting = TestBed.inject(HttpTestingController);
   });
 
   afterEach(() => {
-    vi.restoreAllMocks();
+    httpTesting.verify();
     localStorage.clear();
   });
 
-  it('uses 2500 ml as the default goal', () => {
-    const component = create();
-
+  it('uses 2500 ml as the default goal', async () => {
+    const component = await create();
     expect(component.dailyGoalMl).toBe(2500);
     expect(component.consumedMl).toBe(0);
     expect(component.remainingMl).toBe(2500);
     expect(component.progressPercentage).toBe(0);
   });
 
-  it('reads the goal in liters from the saved goals', () => {
+  it('reads the goal in liters from the saved goals', async () => {
     localStorage.setItem('healthyLifeGoals', JSON.stringify({ waterGoal: 3 }));
-
-    const component = create();
-
+    const component = await create();
     expect(component.dailyGoalMl).toBe(3000);
   });
 
-  it('adds water and updates consumed, remaining and percentage', () => {
-    const component = create();
-
-    component.addWater(500);
-
+  it('normalizes an enveloped today response and weekly records', async () => {
+    const today = { succeeded: true, data: { entries: [{ id: 7, amountMl: 500, createdAt: '2026-12-06T10:00:00Z' }] } };
+    const weekly = { data: [{ date: '2026-12-06', totalMl: 500 }] };
+    const component = await create(today, weekly);
+    expect(component.todayEntries).toEqual([{ id: 7, amountMl: 500, createdAt: '2026-12-06T10:00:00Z' }]);
     expect(component.consumedMl).toBe(500);
-    expect(component.remainingMl).toBe(2000);
-    expect(component.progressPercentage).toBe(20);
+    expect(component.weeklyHistory.at(-1)?.totalMl).toBe(500);
+  });
+
+  it('rejects amounts outside 50-2000 ml or non-integers', async () => {
+    const component = await create();
+    component.addWater(49);
+    expect(component.errorMessage).toBe(translation.translate('waterApiAmountError'));
+    component.addWater(2001);
+    expect(component.errorMessage).toBe(translation.translate('waterApiAmountError'));
+    component.addWater(100.5);
+    expect(component.errorMessage).toBe(translation.translate('waterApiAmountError'));
+    httpTesting.expectNone(`${baseUrl}/api/Water`);
+  });
+
+  it('posts the exact AddWaterDto and reloads after success', async () => {
+    const component = await create();
+    component.addWater(500);
+    const request = httpTesting.expectOne(`${baseUrl}/api/Water`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ amountMl: 500 });
+    request.flush({ succeeded: true, data: null });
+    httpTesting.match(`${baseUrl}/api/Water/today`).forEach((req) => req.flush([{ id: 8, amountMl: 500, createdAt: '2026-12-06T10:00:00Z' }]));
+    httpTesting.match(`${baseUrl}/api/Water/weekly`).forEach((req) => req.flush([{ date: '2026-12-06', totalMl: 500 }]));
     expect(component.todayEntries.length).toBe(1);
+    expect(component.consumedMl).toBe(500);
   });
 
-  it('caps the percentage at 100 and remaining at 0', () => {
-    const component = create();
-
-    component.addWater(2000);
-    component.addWater(1000);
-
-    expect(component.consumedMl).toBe(3000);
-    expect(component.remainingMl).toBe(0);
-    expect(component.progressPercentage).toBe(100);
+  it('deletes a backend entry by id', async () => {
+    const component = await create([{ id: 17, amountMl: 250, createdAt: '2026-12-06T10:00:00Z' }], []);
+    component.deleteEntry(17);
+    const request = httpTesting.expectOne(`${baseUrl}/api/Water/17`);
+    expect(request.request.method).toBe('DELETE');
+    request.flush({ succeeded: true, data: null });
+    httpTesting.expectOne(`${baseUrl}/api/Water/today`).flush([]);
+    httpTesting.expectOne(`${baseUrl}/api/Water/weekly`).flush([]);
+    await Promise.resolve();
+    expect(component.todayEntries).toEqual([]);
   });
 
-  it('rejects zero, negative and fractional amounts', () => {
-    const component = create();
-
-    component.addWater(0);
-    expect(component.errorMessage).toBe(translation.translate('waterErrorAmount'));
-
-    component.addWater(-5);
-    expect(component.errorMessage).toBe(translation.translate('waterErrorAmount'));
-
-    component.addWater(10.5);
-    expect(component.errorMessage).toBe(translation.translate('waterErrorWholeNumber'));
-    expect(component.consumedMl).toBe(0);
-  });
-
-  it('saves entries and restores them in a new component', () => {
-    const first = create();
-    first.addWater(250);
-    first.addWater(150);
-
-    const second = create();
-
-    expect(second.consumedMl).toBe(400);
-    expect(second.todayEntries.length).toBe(2);
-  });
-
-  it('deletes an entry and recalculates', () => {
-    const component = create();
-    let now = 1_000_000;
-    vi.spyOn(Date, 'now').mockImplementation(() => now++);
+  it('shows API envelope failures instead of success', async () => {
+    const component = await create();
     component.addWater(250);
-    component.addWater(500);
-    const id = component.todayEntries[0].id;
-
-    component.deleteEntry(id);
-
-    expect(component.consumedMl).toBe(500);
-    expect(component.todayEntries.length).toBe(1);
+    httpTesting.expectOne(`${baseUrl}/api/Water`).flush({ succeeded: false, message: 'not saved' });
+    expect(component.errorMessage).toBe(translation.translate('waterApiError'));
+    expect(component.successMessage).toBe('');
   });
 
-  it('builds a 7 day history that includes yesterday and today', () => {
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-    localStorage.setItem(
-      `healthyLifeWaterEntries_${dateKey(yesterday)}`,
-      JSON.stringify([{ id: 1, amountMl: 1000, createdAt: yesterday.toISOString() }]),
-    );
-
-    const component = create();
-    component.addWater(500);
-
-    expect(component.weeklyHistory.length).toBe(7);
-    expect(component.weeklyHistory[5].totalMl).toBe(1000);
-    expect(component.weeklyHistory[6].totalMl).toBe(500);
+  it('shows an API error instead of pretending a save worked', async () => {
+    const component = await create();
+    component.addWater(250);
+    httpTesting.expectOne(`${baseUrl}/api/Water`).flush({}, { status: 500, statusText: 'Server Error' });
+    expect(component.errorMessage).toBe(translation.translate('waterApiError'));
+    expect(component.todayEntries).toEqual([]);
   });
 
-  it('ignores broken saved data', () => {
-    localStorage.setItem(`healthyLifeWaterEntries_${dateKey(new Date())}`, '{broken');
-
-    const component = create();
-
-    expect(component.consumedMl).toBe(0);
+  it('shows a read error for unrecognized server response shapes', async () => {
+    const component = await create({ succeeded: true, data: { somethingElse: 3 } }, []);
+    expect(component.errorMessage).toContain(translation.translate('waterApiReadError'));
   });
 });

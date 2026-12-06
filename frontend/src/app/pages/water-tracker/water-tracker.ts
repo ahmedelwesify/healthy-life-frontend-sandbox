@@ -1,6 +1,9 @@
 import { CommonModule, DatePipe } from '@angular/common';
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { HttpClient } from '@angular/common/http';
+
+import { environment } from '../../../environments/environment';
 import { TranslationService } from '../../services/translation.service';
 
 interface WaterEntry {
@@ -26,7 +29,12 @@ interface WaterDay {
   styleUrl: './water-tracker.css',
 })
 export class WaterTracker implements OnInit, OnDestroy {
-  constructor(private translation: TranslationService) {}
+  private readonly apiBase = environment.apiBase.replace(/\/+$/, '');
+
+  constructor(
+    private translation: TranslationService,
+    private readonly http: HttpClient,
+  ) {}
 
   t(key: string): string {
     return this.translation.translate(key);
@@ -71,11 +79,8 @@ export class WaterTracker implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.loadSavedProfile();
-    this.loadSavedWaterData();
     this.loadReminderSettings();
-
-    this.isLoading = false;
-    this.updateProgress();
+    void this.loadWaterData();
   }
 
   ngOnDestroy(): void {
@@ -120,68 +125,172 @@ export class WaterTracker implements OnInit, OnDestroy {
     }
   }
 
-  /**
-   * تحميل بيانات المياه المحفوظة محليًا مؤقتًا.
-   * سنستبدل هذا الجزء باستدعاءات API الفعلية بعد تأكيد شكل الاستجابات.
-   */
-  private loadSavedWaterData(): void {
-    try {
-      const todayKey = this.getTodayKey();
+  /** Load the signed-in user's water records from the backend. */
+  private loadWaterData(): void {
+    this.isLoading = true;
+    this.errorMessage = '';
+    let pending = 2;
+    const finish = (): void => {
+      pending -= 1;
+      if (pending === 0) {
+        this.updateWeeklyTodayTotal();
+        this.isLoading = false;
+      }
+    };
 
-      const savedEntries = localStorage.getItem(
-        `healthyLifeWaterEntries_${todayKey}`
-      );
+    this.http.get<unknown>(`${this.apiBase}/api/Water/today`).subscribe({
+      next: (response) => {
+        try {
+          this.todayEntries = this.parseTodayEntries(response);
+          this.recalculateConsumed();
+        } catch {
+          this.errorMessage = this.appendError(this.errorMessage, this.t('waterApiReadError'));
+        }
+        finish();
+      },
+      error: (error: unknown) => {
+        this.errorMessage = this.appendError(this.errorMessage, this.getApiErrorMessage(error));
+        finish();
+      },
+    });
 
-      if (savedEntries) {
-        const parsed = JSON.parse(savedEntries) as WaterEntry[];
+    this.http.get<unknown>(`${this.apiBase}/api/Water/weekly`).subscribe({
+      next: (response) => {
+        try {
+          this.weeklyHistory = this.parseWeeklyHistory(response);
+        } catch {
+          this.errorMessage = this.appendError(this.errorMessage, this.t('waterApiReadError'));
+        }
+        finish();
+      },
+      error: (error: unknown) => {
+        this.errorMessage = this.appendError(this.errorMessage, this.getApiErrorMessage(error));
+        finish();
+      },
+    });
+  }
 
-        if (Array.isArray(parsed)) {
-          this.todayEntries = parsed.filter(
-            (entry) =>
-              Number.isFinite(Number(entry.amountMl)) &&
-              Number(entry.amountMl) > 0
-          );
+  private unwrapApiPayload(value: unknown): unknown {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    const record = value as Record<string, unknown>;
+    if (record['succeeded'] === false) {
+      const message = record['message'];
+      throw new Error(typeof message === 'string' && message ? message : 'API request failed');
+    }
+    if ('data' in record) return record['data'];
+    return value;
+  }
+
+  private findArray(value: unknown, keys: string[]): unknown[] | null {
+    const payload = this.unwrapApiPayload(value);
+    if (Array.isArray(payload)) return payload;
+    if (!payload || typeof payload !== 'object') return null;
+    const record = payload as Record<string, unknown>;
+    for (const key of keys) {
+      if (Array.isArray(record[key])) return record[key] as unknown[];
+    }
+    for (const child of Object.values(record)) {
+      if (child && typeof child === 'object') {
+        const found = this.findArray(child, keys);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  private field(record: Record<string, unknown>, ...names: string[]): unknown {
+    for (const name of names) {
+      if (name in record) return record[name];
+      const key = Object.keys(record).find((candidate) => candidate.toLowerCase() === name.toLowerCase());
+      if (key) return record[key];
+    }
+    return undefined;
+  }
+
+  private parseTodayEntries(value: unknown): WaterEntry[] {
+    const rows = this.findArray(value, ['entries', 'items', 'records', 'waterEntries', 'waterIntakes']);
+    if (!rows) throw new Error('Unrecognized water-today response');
+
+    return rows.map((row): WaterEntry => {
+      if (!row || typeof row !== 'object') throw new Error('Invalid water entry');
+      const record = row as Record<string, unknown>;
+      const id = Number(this.field(record, 'id', 'waterId', 'waterEntryId', 'entryId'));
+      const amountMl = Number(this.field(record, 'amountMl', 'amount', 'milliliters', 'waterAmountMl'));
+      const createdAt = this.field(record, 'createdAt', 'loggedAt', 'timestamp', 'date');
+      if (!Number.isInteger(id) || !Number.isFinite(amountMl) || amountMl <= 0 || typeof createdAt !== 'string') {
+        throw new Error('Invalid water entry shape');
+      }
+      return { id, amountMl, createdAt };
+    });
+  }
+
+  private parseWeeklyHistory(value: unknown): WaterDay[] {
+    const rows = this.findArray(value, ['days', 'items', 'records', 'history', 'weeklyHistory']);
+    if (!rows) throw new Error('Unrecognized water-weekly response');
+    const days: WaterDay[] = rows.map((row): WaterDay => {
+      if (!row || typeof row !== 'object') throw new Error('Invalid weekly water day');
+      const record = row as Record<string, unknown>;
+      const rawDate = this.field(record, 'date', 'day', 'dateKey', 'waterDate');
+      const rawTotal = this.field(record, 'totalMl', 'dailyTotalMl', 'amountMl', 'total', 'amount');
+      if (typeof rawDate !== 'string') throw new Error('Invalid weekly water date');
+      const date = rawDate.slice(0, 10);
+      let totalMl = Number(rawTotal);
+      if (!Number.isFinite(totalMl)) {
+        const entries = this.field(record, 'entries', 'items', 'waterEntries');
+        if (Array.isArray(entries)) {
+          totalMl = entries.reduce((sum, entry) => {
+            if (!entry || typeof entry !== 'object') return sum;
+            return sum + (Number(this.field(entry as Record<string, unknown>, 'amountMl', 'amount')) || 0);
+          }, 0);
         }
       }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(totalMl)) {
+        throw new Error('Invalid weekly water total');
+      }
+      return { date, totalMl };
+    });
+    return days.sort((a, b) => a.date.localeCompare(b.date));
+  }
 
-      this.recalculateConsumed();
-      this.loadWeeklyHistory();
-    } catch {
-      this.todayEntries = [];
-      this.consumedMl = 0;
-      this.loadWeeklyHistory();
-    }
+  private appendError(current: string, next: string): string {
+    return current ? `${current} ${next}` : next;
+  }
+
+  private isApiFailure(value: unknown): boolean {
+    return !!value && typeof value === 'object' && !Array.isArray(value)
+      && (value as Record<string, unknown>)['succeeded'] === false;
+  }
+
+  private getApiErrorMessage(error: unknown): string {
+    const status = (error as { status?: number } | null)?.status;
+    return status === 401 || status === 403
+      ? this.t('waterApiAuthError')
+      : this.t('waterApiError');
   }
 
   addWater(amount: number): void {
     const validAmount = Number(amount);
 
-    if (!Number.isFinite(validAmount) || validAmount <= 0) {
-      this.errorMessage = this.t('waterErrorAmount');
-      return;
-    }
-
-    if (!Number.isInteger(validAmount)) {
-      this.errorMessage = this.t('waterErrorWholeNumber');
+    if (!Number.isInteger(validAmount) || validAmount < 50 || validAmount > 2000) {
+      this.errorMessage = this.t('waterApiAmountError');
       return;
     }
 
     this.errorMessage = '';
     this.successMessage = '';
-
-    const entry: WaterEntry = {
-      id: Date.now(),
-      amountMl: validAmount,
-      createdAt: new Date().toISOString(),
-    };
-
-    this.todayEntries = [...this.todayEntries, entry];
-
-    this.saveTodayEntries();
-    this.recalculateConsumed();
-    this.updateWeeklyTodayTotal();
-
-    this.successMessage = this.t('waterAdded').replace('{amount}', String(validAmount));
+    this.http.post<unknown>(`${this.apiBase}/api/Water`, { amountMl: validAmount }).subscribe({
+      next: (response: unknown) => {
+        if (this.isApiFailure(response)) {
+          this.errorMessage = this.t('waterApiError');
+          return;
+        }
+        this.successMessage = this.t('waterAdded').replace('{amount}', String(validAmount));
+        this.loadWaterData();
+      },
+      error: (error: unknown) => {
+        this.errorMessage = this.getApiErrorMessage(error);
+      },
+    });
   }
 
   addCustomWater(): void {
@@ -189,22 +298,24 @@ export class WaterTracker implements OnInit, OnDestroy {
   }
 
   deleteEntry(id: number): void {
-    const previousLength = this.todayEntries.length;
-
-    this.todayEntries = this.todayEntries.filter(
-      (entry) => entry.id !== id
-    );
-
-    if (this.todayEntries.length === previousLength) {
-      return;
-    }
-
-    this.saveTodayEntries();
-    this.recalculateConsumed();
-    this.updateWeeklyTodayTotal();
-
-    this.successMessage = this.t('waterDeleted');
     this.errorMessage = '';
+    this.successMessage = '';
+    this.http.delete<unknown>(`${this.apiBase}/api/Water/${id}`).subscribe({
+      next: (response: unknown) => {
+        if (this.isApiFailure(response)) {
+          this.errorMessage = this.t('waterApiError');
+          return;
+        }
+        this.todayEntries = this.todayEntries.filter((entry) => entry.id !== id);
+        this.recalculateConsumed();
+        this.updateWeeklyTodayTotal();
+        this.successMessage = this.t('waterDeleted');
+        this.loadWaterData();
+      },
+      error: (error: unknown) => {
+        this.errorMessage = this.getApiErrorMessage(error);
+      },
+    });
   }
 
   private recalculateConsumed(): void {
@@ -231,64 +342,10 @@ export class WaterTracker implements OnInit, OnDestroy {
         : 0;
   }
 
-  private saveTodayEntries(): void {
-    localStorage.setItem(
-      `healthyLifeWaterEntries_${this.getTodayKey()}`,
-      JSON.stringify(this.todayEntries)
-    );
-  }
-
-  private loadWeeklyHistory(): void {
-    const history: WaterDay[] = [];
-    const today = new Date();
-
-    for (let offset = 6; offset >= 0; offset--) {
-      const date = new Date(today);
-      date.setDate(today.getDate() - offset);
-
-      const dateKey = this.getDateKey(date);
-      const saved = localStorage.getItem(
-        `healthyLifeWaterEntries_${dateKey}`
-      );
-
-      let totalMl = 0;
-
-      if (saved) {
-        try {
-          const entries = JSON.parse(saved) as WaterEntry[];
-
-          if (Array.isArray(entries)) {
-            totalMl = entries.reduce(
-              (total, entry) => total + Number(entry.amountMl || 0),
-              0
-            );
-          }
-        } catch {
-          totalMl = 0;
-        }
-      }
-
-      history.push({
-        date: dateKey,
-        totalMl,
-      });
-    }
-
-    this.weeklyHistory = history;
-  }
-
   private updateWeeklyTodayTotal(): void {
     const todayKey = this.getTodayKey();
-
-    const todayRecord = this.weeklyHistory.find(
-      (day) => day.date === todayKey
-    );
-
-    if (todayRecord) {
-      todayRecord.totalMl = this.consumedMl;
-    } else {
-      this.loadWeeklyHistory();
-    }
+    const todayRecord = this.weeklyHistory.find((day) => day.date === todayKey);
+    if (todayRecord) todayRecord.totalMl = this.consumedMl;
   }
 
   get weeklyAverageMl(): number {
