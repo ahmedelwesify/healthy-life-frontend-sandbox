@@ -109,7 +109,6 @@ interface SavedPlan {
   plan: PlannedMeal[];
   favorites: Record<MealCategory, string[]>;
   savedOn: string;
-  selectedFoodIds?: Record<MealType, number[]>;
   summary?: Omit<MealPlanSummary, 'notice'>;
   notice?: string;
 }
@@ -222,9 +221,9 @@ export class Nutrition implements OnInit, OnDestroy {
   planNotice = '';
   planLoading = false;
   planError = '';
-  private readonly selectedPlanFoodIds: Record<MealType, number[]> = {
-    Breakfast: [], Lunch: [], Dinner: [], Snack: [],
-  };
+  generateValidationMessage = '';
+  private localWeightTargetsUpdated = false;
+  private readonly localWeightTargetsOverrideKey = 'healthy-life-nutrition-local-weight-targets-v1';
   private reminderInterval: ReturnType<typeof setInterval> | null = null;
   private lastReminderDate: Record<string, string> = {};
 
@@ -260,7 +259,7 @@ export class Nutrition implements OnInit, OnDestroy {
     this.isLoading = true;
     try {
       const response = await this.http.get<unknown>(`${this.apiBase}/api/FoodSearch/foods`, {
-        params: { query, category: this.selectedMeal.toLowerCase() },
+        params: { query },
       }).toPromise();
       if (requestId !== this.requestId) return;
       const data = this.unwrapApi(response);
@@ -385,8 +384,6 @@ export class Nutrition implements OnInit, OnDestroy {
 
     this.loggedFoods = [entry, ...this.loggedFoods];
     this.saveLoggedFoods();
-    const planIds = this.selectedPlanFoodIds[this.selectedMeal];
-    if (!planIds.includes(this.selectedFood.id)) planIds.push(this.selectedFood.id);
     this.savePlan();
     this.storageMessage = `${entry.name} added to ${entry.meal}.`;
   }
@@ -514,13 +511,6 @@ export class Nutrition implements OnInit, OnDestroy {
       const saved = localStorage.getItem(this.planStorageKey);
       if (saved) {
         const data = JSON.parse(saved) as SavedPlan;
-        const selected = data?.selectedFoodIds;
-        if (selected && typeof selected === 'object') {
-          for (const meal of this.meals) {
-            const ids = selected[meal];
-            if (Array.isArray(ids)) this.selectedPlanFoodIds[meal] = ids.map(Number).filter(id => Number.isInteger(id) && id > 0);
-          }
-        }
         if (data?.summary) this.planSummary = { ...this.emptyPlanSummary(), ...data.summary };
         if (typeof data?.notice === 'string') this.planNotice = data.notice;
       }
@@ -656,7 +646,6 @@ export class Nutrition implements OnInit, OnDestroy {
           snack: this.favoriteSnack,
           dinner: this.favoriteDinner,
         },
-        selectedFoodIds: this.selectedPlanFoodIds,
         savedOn: this.localDateKey(new Date()),
       };
       localStorage.setItem(this.planStorageKey, JSON.stringify(payload));
@@ -721,6 +710,7 @@ export class Nutrition implements OnInit, OnDestroy {
         return;
       }
 
+      this.localWeightTargetsUpdated = localStorage.getItem(this.localWeightTargetsOverrideKey) === 'true';
       this.profile = {
         dateOfBirth,
         heightCm: height,
@@ -867,7 +857,7 @@ export class Nutrition implements OnInit, OnDestroy {
   }
 
   get dailyTarget(): number {
-    if (this.planSummary.targetCalories !== null) return this.planSummary.targetCalories;
+    if (!this.localWeightTargetsUpdated && this.planSummary.targetCalories !== null) return this.planSummary.targetCalories;
     if (!this.profile || this.weight <= 0 || this.height <= 0) return 0;
     const age = this.getAge(this.profile.dateOfBirth);
     if (age < 0) return 0;
@@ -886,10 +876,10 @@ export class Nutrition implements OnInit, OnDestroy {
     return Math.round(tdee);
   }
 
-  get proteinTarget(): number { return this.planSummary.proteinTarget ?? Math.round(this.weight * 1.6); }
-  get fatTarget(): number { return this.planSummary.fatTarget ?? Math.round((this.dailyTarget * 0.25) / 9); }
+  get proteinTarget(): number { return !this.localWeightTargetsUpdated && this.planSummary.proteinTarget !== null ? this.planSummary.proteinTarget : Math.round(this.weight * 1.6); }
+  get fatTarget(): number { return !this.localWeightTargetsUpdated && this.planSummary.fatTarget !== null ? this.planSummary.fatTarget : Math.round((this.dailyTarget * 0.25) / 9); }
   get carbsTarget(): number {
-    return this.planSummary.carbsTarget ?? Math.max(0, Math.round(
+    return (!this.localWeightTargetsUpdated && this.planSummary.carbsTarget !== null) ? this.planSummary.carbsTarget : Math.max(0, Math.round(
       (this.dailyTarget - this.proteinTarget * 4 - this.fatTarget * 9) / 4
     ));
   }
@@ -908,6 +898,12 @@ export class Nutrition implements OnInit, OnDestroy {
     const updatedProfile: UserProfile = { ...this.profile, currentWeightKg: newWeight };
     localStorage.setItem('healthyLifeProfile', JSON.stringify(updatedProfile));
     this.profile = updatedProfile;
+    this.localWeightTargetsUpdated = true;
+    localStorage.setItem(this.localWeightTargetsOverrideKey, 'true');
+    this.planSummary.targetCalories = null;
+    this.planSummary.proteinTarget = null;
+    this.planSummary.carbsTarget = null;
+    this.planSummary.fatTarget = null;
     this.weight = newWeight;
     this.weightInput = newWeight;
     this.message = 'Weight saved. Your nutrition targets have been updated.';
@@ -1004,51 +1000,89 @@ export class Nutrition implements OnInit, OnDestroy {
     return items;
   }
 
-  generatePlan(): void {
+  async generatePlan(): Promise<void> {
     this.message = '';
+    this.generateValidationMessage = '';
+    this.planError = '';
     if (!this.profile) {
       this.message = 'Please complete your profile before generating a meal plan.';
       return;
     }
 
-    const requiredMeals: MealType[] = ['Breakfast', 'Lunch', 'Dinner'];
-    const missingMeals = requiredMeals.filter(meal => this.selectedPlanFoodIds[meal].length === 0);
-    if (missingMeals.length > 0) {
-      this.message = `Please select at least one food for: ${missingMeals.join(', ')}.`;
+    const mealSelections = [
+      { key: 'breakfast', label: 'Breakfast', names: this.favoriteBreakfast, time: this.breakfastTime, reminder: this.breakfastReminder },
+      { key: 'lunch', label: 'Lunch', names: this.favoriteLunch, time: this.lunchTime, reminder: this.lunchReminder },
+      { key: 'dinner', label: 'Dinner', names: this.favoriteDinner, time: this.dinnerTime, reminder: this.dinnerReminder },
+      { key: 'snack', label: 'Snack', names: this.favoriteSnack, time: this.snackTime, reminder: this.snackReminder },
+    ] as const;
+    const required = mealSelections.filter(meal => meal.key !== 'snack');
+    const missing = required.filter(meal => meal.names.length === 0).map(meal => meal.label);
+    if (missing.length) {
+      this.generateValidationMessage = `Please select at least one food for: ${missing.join(', ')}.`;
+      this.message = this.generateValidationMessage;
       return;
-    }
-
-    const body: Record<string, { foodItemIds: number[] }> = {
-      breakfast: { foodItemIds: [...this.selectedPlanFoodIds.Breakfast] },
-      lunch: { foodItemIds: [...this.selectedPlanFoodIds.Lunch] },
-      dinner: { foodItemIds: [...this.selectedPlanFoodIds.Dinner] },
-    };
-    if (this.selectedPlanFoodIds.Snack.length > 0) {
-      body['snack'] = { foodItemIds: [...this.selectedPlanFoodIds.Snack] };
     }
 
     this.planLoading = true;
     this.planError = '';
-    this.http.post<unknown>(`${this.apiBase}/api/nutrition/meal-plan/generate`, body).subscribe({
-      next: response => {
-        try {
-          this.plan = this.parsePlan(this.unwrapApi(response));
-          this.generated = this.plan.length > 0;
-          this.message = 'Your meal plan has been generated with all the foods you selected.';
-          this.saveReminderSettings();
-          this.savePlan();
-        } catch {
-          this.planError = this.t('nutritionApiReadError');
-        }
-        this.planLoading = false;
-        this.cdr.markForCheck();
-      },
-      error: error => {
-        this.planError = this.getApiErrorMessage(error);
-        this.planLoading = false;
-        this.cdr.markForCheck();
-      },
-    });
+    try {
+      const resolved = await Promise.all(mealSelections.map(async meal => {
+        const results = await Promise.all(meal.names.map(async name => {
+          try {
+            const response = await this.http.get<unknown>(`${this.apiBase}/api/FoodSearch/foods`, {
+              params: { query: name },
+            }).toPromise();
+            const data = this.unwrapApi(response);
+            const items = Array.isArray(data) ? data : [];
+            const match = items.map(item => this.mapBackendFood(item))
+              .find((food): food is FoodResult => food !== null && this.sameFoodName(food.name, name));
+            return { name, id: match?.id ?? null };
+          } catch {
+            return { name, id: null };
+          }
+        }));
+        return { ...meal, resolved: results };
+      }));
+      const unresolved = resolved.flatMap(meal => meal.resolved
+        .filter(item => item.id === null)
+        .map(item => `${meal.label}: ${item.name}`));
+      if (unresolved.length) {
+        this.generateValidationMessage = `Could not find selected food: ${unresolved.join(', ')}. No plan was generated.`;
+        this.message = this.generateValidationMessage;
+        return;
+      }
+
+      const body: Record<string, unknown> = {};
+      for (const meal of resolved) {
+        if (meal.key === 'snack' && meal.resolved.length === 0) continue;
+        body[meal.key] = {
+          foodItemIds: meal.resolved.map(item => item.id as number),
+          mealTime: this.toApiMealTime(meal.time),
+          isReminderEnabled: meal.reminder,
+        };
+      }
+      const response = await this.http.post<unknown>(`${this.apiBase}/api/nutrition/meal-plan/generate`, body).toPromise();
+      this.plan = this.parsePlan(this.unwrapApi(response));
+      this.generated = this.plan.length > 0;
+      this.generateValidationMessage = '';
+      this.message = 'Your meal plan has been generated with all the foods you selected.';
+      this.saveReminderSettings();
+      this.savePlan();
+    } catch (error) {
+      this.planError = this.getApiErrorMessage(error);
+    } finally {
+      this.planLoading = false;
+      this.cdr.markForCheck();
+    }
+  }
+
+  private toApiMealTime(time: string): string {
+    return /^\d{2}:\d{2}$/.test(time) ? `${time}:00` : time;
+  }
+
+  private sameFoodName(backendName: string, selectedName: string): boolean {
+    const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/(?:es|s)$/, '');
+    return normalize(backendName) === normalize(selectedName);
   }
 
   toggleEaten(id: number, checked: boolean): void {

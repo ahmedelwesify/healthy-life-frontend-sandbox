@@ -7,6 +7,7 @@ describe('Nutrition', () => {
   let fixture: ComponentFixture<Nutrition>;
 
   beforeEach(async () => {
+    TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
       imports: [Nutrition],
     }).compileComponents();

@@ -324,18 +324,9 @@
     <section class="content-card generate-section" id="generate-plan">
       <h2>{{ t('nutritionGeneratePlan') }}</h2>
       <p>{{ t('nutritionPlanDescription') }}</p>
-      <button class="primary-button" type="button" [disabled]="!profile || planLoading" (click)="generatePlan()">✨ {{ planLoading ? t('nutritionSearching') : t('nutritionGenerateMyPlan') }}</button>
-      <p class="message" *ngIf="message" role="status">{{ message }}</p>
+      <button class="primary-button" type="button" [disabled]="!profile || planLoading" (click)="generatePlan()">✨ {{ t('nutritionGenerateMyPlan') }}</button>
+      <p class="message" *ngIf="message || planError" [attr.role]="planError || generateValidationMessage ? 'alert' : 'status'">{{ message || planError }}</p>
     </section>
-
-    <div class="message-box error-message" *ngIf="planError" role="alert">{{ planError }}</div>
-    <div class="loading-state" *ngIf="planLoading" aria-live="polite">
-      <span class="loading-spinner" aria-hidden="true"></span>
-      <p>{{ t('nutritionSearchingDatabase') }}</p>
-    </div>
-    <div class="empty-state" *ngIf="!planLoading && !planError && !generated">
-      <span>🍽️</span><h3>{{ t('nutritionGeneratePlan') }}</h3><p>{{ t('nutritionPlanDescription') }}</p>
-    </div>
 
     <section class="content-card generated-plan-card" *ngIf="generated" id="meal-plan">
       <div class="section-heading plan-table-heading">
@@ -343,12 +334,6 @@
           <span class="welcome-badge">{{ t('nutritionDaily') }}</span>
           <h2>{{ t('nutritionYourMealPlan') }}</h2>
           <p>{{ t('nutritionPlanInstructions') }}</p>
-          <p class="message" *ngIf="planSummary.plannedCalories !== null">{{ t('nutritionPlannedCalories') }}: {{ planSummary.plannedCalories | number:'1.0-1' }} kcal</p>
-          <p class="message" *ngIf="planSummary.totalCalories !== null">{{ t('nutritionPlanTotals') }}: {{ planSummary.totalCalories | number:'1.0-1' }} kcal</p>
-          <p class="message" *ngIf="planSummary.consumedCalories !== null">{{ t('nutritionConsumedCalories') }}: {{ planSummary.consumedCalories | number:'1.0-1' }} kcal</p>
-          <p class="message" *ngIf="planSummary.proteinConsumed !== null || planSummary.carbsConsumed !== null || planSummary.fatConsumed !== null">{{ t('nutritionConsumedMacros') }}: P {{ planSummary.proteinConsumed ?? 0 | number:'1.0-1' }} g · C {{ planSummary.carbsConsumed ?? 0 | number:'1.0-1' }} g · F {{ planSummary.fatConsumed ?? 0 | number:'1.0-1' }} g</p>
-          <p class="message" *ngIf="planSummary.remainingCalories !== null">{{ t('nutritionCaloriesRemaining') }}: {{ planSummary.remainingCalories | number:'1.0-1' }} kcal</p>
-          <p class="message" *ngIf="planNotice" role="status">{{ planNotice }}</p>
         </div>
         <button type="button" class="secondary-button" (click)="generatePlan()">↻ {{ t('nutritionGenerateAgain') }}</button>
       </div>
@@ -366,6 +351,7 @@
               <td><input class="time-input" type="time" [ngModel]="meal.time" (ngModelChange)="updateTime(meal.id, $event)" [attr.aria-label]="t('nutritionTimeFor') + mealLabel(meal.meal)"></td>
               <td>
                 <select class="food-input" [ngModel]="meal.food" (ngModelChange)="updateFood(meal.id, $event)" [attr.aria-label]="t('nutritionChooseFoodFor') + mealLabel(meal.meal)">
+                  <option *ngIf="!availableFoods.some(food => food.name === meal.food)" [value]="meal.food">{{ foodLabel(meal.food) }}</option>
                   <option *ngFor="let food of availableFoods" [value]="food.name">{{ foodLabel(food.name) }}</option>
                 </select>
               </td>
@@ -410,7 +396,7 @@
 
     <aside class="nutrition-notice">
       <span aria-hidden="true">ℹ️</span>
-      <p>{{ t('nutritionNotice') }}</p>
+      <p [attr.dir]="planNotice ? 'auto' : null">{{ planNotice || t('nutritionNotice') }}</p>
     </aside>
     <footer class="page-footer">{{ t('nutritionFooter') }}</footer>
   </main>

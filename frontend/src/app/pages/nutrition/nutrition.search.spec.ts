@@ -11,6 +11,7 @@ describe('Nutrition FoodSearch API', () => {
   let translation: TranslationService;
 
   beforeEach(() => {
+    TestBed.resetTestingModule();
     localStorage.clear();
     TestBed.configureTestingModule({
       imports: [Nutrition],
@@ -41,7 +42,6 @@ describe('Nutrition FoodSearch API', () => {
     const request = http.expectOne(req => req.url.endsWith('/api/FoodSearch/foods'));
     expect(request.request.method).toBe('GET');
     expect(request.request.params.get('query')).toBe('eggs');
-    expect(request.request.params.get('category')).toBe('breakfast');
     request.flush([{ id: 3, name: 'Eggs', category: 'Breakfast', caloriesPer100g: 155, proteinPer100g: 13, carbsPer100g: 1.1, fatPer100g: 11 }]);
     await pending;
     expect(component.foods).toEqual([{
