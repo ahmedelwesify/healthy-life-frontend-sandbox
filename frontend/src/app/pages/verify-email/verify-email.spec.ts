@@ -117,6 +117,7 @@ describe('VerifyEmail', () => {
 
       expect(navigate).toHaveBeenCalledWith('/complete-profile');
       expect(JSON.parse(localStorage.getItem('healthyLifeAuth') ?? '{}').token).toBe('t');
+      expect(sessionStorage.getItem('healthyLifeRegistrationCredentials')).toBeNull();
       expect(TestBed.inject(RegistrationCredentials).take('a@b.co')).toBeNull();
       http.verify();
     });
@@ -136,6 +137,25 @@ describe('VerifyEmail', () => {
       expect(navigate).not.toHaveBeenCalled();
       expect(component.verified()).toBe(true);
       expect(fixture.nativeElement.querySelector('a.submit-btn').getAttribute('href')).toBe('/login');
+      expect(sessionStorage.getItem('healthyLifeRegistrationCredentials')).toBeNull();
+      http.verify();
+    });
+
+    it('recovers tab-scoped credentials after a page reload and opens Complete Profile', () => {
+      const { component, http } = create('a@b.co');
+      sessionStorage.setItem(
+        'healthyLifeRegistrationCredentials',
+        JSON.stringify({ email: 'a@b.co', password: 'Secret123' }),
+      );
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+
+      verify(http, component);
+      const login = http.expectOne(loginUrl);
+      expect(login.request.body).toEqual({ email: 'a@b.co', password: 'Secret123' });
+      login.flush(session);
+
+      expect(navigate).toHaveBeenCalledWith('/complete-profile');
+      expect(sessionStorage.getItem('healthyLifeRegistrationCredentials')).toBeNull();
       http.verify();
     });
 
@@ -146,11 +166,12 @@ describe('VerifyEmail', () => {
 
       http.expectNone(loginUrl);
       expect(component.verified()).toBe(true);
+      expect(sessionStorage.getItem('healthyLifeRegistrationCredentials')).toBeNull();
       http.verify();
     });
 
-    it('clears the held credentials when the code is wrong', () => {
-      const { component, http } = create('a@b.co');
+    it('keeps credentials after a failed code until the user abandons the verify page', () => {
+      const { fixture, component, http } = create('a@b.co');
       const credentials = TestBed.inject(RegistrationCredentials);
       credentials.hold('a@b.co', 'Secret123');
 
@@ -161,6 +182,10 @@ describe('VerifyEmail', () => {
         { status: 400, statusText: 'Bad Request' },
       );
 
+      expect(sessionStorage.getItem('healthyLifeRegistrationCredentials')).not.toBeNull();
+      fixture.destroy();
+      expect(sessionStorage.getItem('healthyLifeRegistrationCredentials')).toBeNull();
+      expect(sessionStorage.getItem('healthyLifePendingVerification')).toBeNull();
       expect(credentials.take('a@b.co')).toBeNull();
       http.verify();
     });

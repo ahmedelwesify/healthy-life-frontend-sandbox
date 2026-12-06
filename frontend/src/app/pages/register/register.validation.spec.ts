@@ -149,6 +149,10 @@ describe('Register validation', () => {
     expect(raw).not.toContain('Strong#123');
     expect(saved.password).toBeUndefined();
     expect(sessionStorage.getItem('healthyLifePendingVerification')).toBe('ahmed@example.com');
+    expect(JSON.parse(sessionStorage.getItem('healthyLifeRegistrationCredentials') ?? '{}')).toEqual({
+      email: 'ahmed@example.com',
+      password: 'Strong#123',
+    });
     expect(component.submitting()).toBe(false);
     expect(router.navigate).toHaveBeenCalledWith(['/verify-email']);
     http.verify();

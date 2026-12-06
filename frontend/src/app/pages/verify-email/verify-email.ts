@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, OnDestroy, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { finalize } from 'rxjs';
@@ -20,7 +20,7 @@ import { TranslationService } from '../../services/translation.service';
   templateUrl: './verify-email.html',
   styleUrl: './verify-email.css',
 })
-export class VerifyEmail {
+export class VerifyEmail implements OnDestroy {
   private readonly translation = inject(TranslationService);
   private readonly auth = inject(AuthService);
   private readonly formBuilder = inject(FormBuilder);
@@ -70,7 +70,6 @@ export class VerifyEmail {
           this.signInAfterVerify(otpEmail);
         },
         error: (error: unknown) => {
-          this.credentials.clear();
           this.errorMessage.set(this.describe(error));
         },
       });
@@ -89,10 +88,21 @@ export class VerifyEmail {
       return;
     }
 
-    this.auth.login(held.email, held.password).subscribe({
-      next: () => void this.router.navigateByUrl('/complete-profile'),
-      error: () => undefined,
-    });
+    this.auth
+      .login(held.email, held.password)
+      .pipe(finalize(() => this.credentials.clear()))
+      .subscribe({
+        next: () => void this.router.navigateByUrl('/complete-profile'),
+        error: () => undefined,
+      });
+  }
+
+  /** If the user leaves before verification succeeds, end the registration flow. */
+  ngOnDestroy(): void {
+    if (!this.verified()) {
+      this.credentials.clear();
+      this.auth.setPendingVerificationEmail('');
+    }
   }
 
   /** The backend's own message when it sent one, otherwise a translated one. */
