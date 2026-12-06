@@ -1,5 +1,5 @@
 import { CommonModule, DatePipe } from '@angular/common';
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 
@@ -29,6 +29,7 @@ interface WaterDay {
   styleUrl: './water-tracker.css',
 })
 export class WaterTracker implements OnInit, OnDestroy {
+  private readonly cdr = inject(ChangeDetectorRef);
   private readonly apiBase = environment.apiBase.replace(/\/+$/, '');
 
   constructor(
@@ -135,6 +136,7 @@ export class WaterTracker implements OnInit, OnDestroy {
       if (pending === 0) {
         this.updateWeeklyTodayTotal();
         this.isLoading = false;
+        this.cdr.markForCheck();
       }
     };
 
@@ -282,6 +284,7 @@ export class WaterTracker implements OnInit, OnDestroy {
       next: (response: unknown) => {
         if (this.isApiFailure(response)) {
           this.errorMessage = this.t('waterApiError');
+          this.cdr.markForCheck();
           return;
         }
         this.successMessage = this.t('waterAdded').replace('{amount}', String(validAmount));
@@ -289,6 +292,7 @@ export class WaterTracker implements OnInit, OnDestroy {
       },
       error: (error: unknown) => {
         this.errorMessage = this.getApiErrorMessage(error);
+        this.cdr.markForCheck();
       },
     });
   }
@@ -304,6 +308,7 @@ export class WaterTracker implements OnInit, OnDestroy {
       next: (response: unknown) => {
         if (this.isApiFailure(response)) {
           this.errorMessage = this.t('waterApiError');
+          this.cdr.markForCheck();
           return;
         }
         this.todayEntries = this.todayEntries.filter((entry) => entry.id !== id);
@@ -314,6 +319,7 @@ export class WaterTracker implements OnInit, OnDestroy {
       },
       error: (error: unknown) => {
         this.errorMessage = this.getApiErrorMessage(error);
+        this.cdr.markForCheck();
       },
     });
   }
