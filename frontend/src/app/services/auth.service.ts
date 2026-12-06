@@ -63,7 +63,7 @@ export interface ProfileUpdateRequest {
   targetWeightKg: number;
   activityLevel: number;
   goal: number;
-  currentWeightKg: number;
+  currentWeightKg: number | null;
 }
 
 /**

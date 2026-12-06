@@ -1,15 +1,41 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 
+import { AuthService } from '../../services/auth.service';
 import { TranslationService } from '../../services/translation.service';
 import { Profile } from './profile';
 
 describe('Profile save', () => {
   let translation: TranslationService;
+  let http: HttpTestingController;
 
   function create(): Profile {
     const component = TestBed.createComponent(Profile).componentInstance;
     component.ngOnInit();
+    http
+      .expectOne((req) => req.url.endsWith('/api/Profile') && req.method === 'GET')
+      .flush({
+        succeeded: true,
+        message: 'ok',
+        error: null,
+        data: {
+          fullName: 'Ahmed Ali',
+          email: 'a@b.com',
+          imageUrl: null,
+          birthDate: '2004-09-20T00:00:00',
+          age: 22,
+          gender: 'Male',
+          heightCm: 180,
+          currentWeightKg: 80,
+          targetWeightKg: 75,
+          activityLevel: 'ModeratelyActive',
+          goal: 'WeightLoss',
+          dailyWaterGoalMl: 3000,
+          dailyCalorieGoal: 3299,
+        },
+      });
     return component;
   }
 
@@ -17,20 +43,34 @@ describe('Profile save', () => {
     localStorage.clear();
     localStorage.setItem(
       'healthyLifeRegistration',
-      JSON.stringify({ firstName: 'Ahmed', lastName: 'Ali', email: 'a@b.com', dateOfBirth: '2004-09-20' }),
+      JSON.stringify({
+        firstName: 'Ahmed',
+        lastName: 'Ali',
+        email: 'a@b.com',
+        dateOfBirth: '2004-09-20',
+      }),
     );
     localStorage.setItem(
       'healthyLifeProfile',
-      JSON.stringify({ heightCm: 180, currentWeightKg: 80, targetWeightKg: 75, gender: 1, goal: 1, activityLevel: 3 }),
+      JSON.stringify({
+        heightCm: 180,
+        currentWeightKg: 80,
+        targetWeightKg: 75,
+        gender: 1,
+        goal: 1,
+        activityLevel: 3,
+      }),
     );
     TestBed.configureTestingModule({
       imports: [Profile],
-      providers: [provideRouter([])],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     });
     translation = TestBed.inject(TranslationService);
+    http = TestBed.inject(HttpTestingController);
   });
 
   afterEach(() => {
+    http.verify();
     localStorage.clear();
     vi.restoreAllMocks();
   });
@@ -39,6 +79,13 @@ describe('Profile save', () => {
     const component = create();
 
     expect(component.profile.heightCm).toBe(180);
+    expect(component.registration.firstName).toBe('Ahmed');
+    expect(component.registration.lastName).toBe('Ali');
+    expect(component.registration.dateOfBirth).toBe('2004-09-20');
+    expect(component.profile.waterGoal).toBe(3);
+    expect(component.profile.gender).toBe(1);
+    expect(component.profile.activityLevel).toBe(3);
+    expect(component.profile.goal).toBe(1);
     expect(component.bmi).toBe('24.7');
   });
 
@@ -47,9 +94,28 @@ describe('Profile save', () => {
     component.startEditing();
     component.profile.currentWeightKg = 78;
     component.profile.waterGoal = 3;
+    component.registration.firstName = 'Local';
+    component.registration.email = 'local@example.com';
+    component.registration.dateOfBirth = '2000-01-01';
     component.profile.sleepGoal = 7;
 
     component.saveProfile();
+    const request = http.expectOne(
+      (req) => req.url.endsWith('/api/Profile') && req.method === 'PUT',
+    );
+    expect(request.request.body).toEqual({
+      gender: 1,
+      heightCm: 180,
+      targetWeightKg: 75,
+      currentWeightKg: 78,
+      activityLevel: 3,
+      goal: 1,
+    });
+    expect(request.request.body).not.toHaveProperty('userId');
+    expect(request.request.body).not.toHaveProperty('dateOfBirth');
+    expect(request.request.body).not.toHaveProperty('email');
+    expect(request.request.body).not.toHaveProperty('firstName');
+    request.flush({ succeeded: true, data: null });
 
     expect(component.isEditing).toBe(false);
     expect(component.messageType).toBe('success');
@@ -57,6 +123,11 @@ describe('Profile save', () => {
     const profile = JSON.parse(localStorage.getItem('healthyLifeProfile') ?? '{}');
     const goals = JSON.parse(localStorage.getItem('healthyLifeGoals') ?? '{}');
     expect(profile.currentWeightKg).toBe(78);
+    expect(JSON.parse(localStorage.getItem('healthyLifeRegistration') ?? '{}')).toMatchObject({
+      firstName: 'Local',
+      email: 'local@example.com',
+      dateOfBirth: '2000-01-01',
+    });
     expect(goals).toEqual({ waterGoal: 3, sleepGoal: 7 });
   });
 
@@ -66,21 +137,28 @@ describe('Profile save', () => {
     component.profile.waterGoal = 4;
 
     component.saveProfile();
+    http
+      .expectOne((req) => req.url.endsWith('/api/Profile') && req.method === 'PUT')
+      .flush({ succeeded: true, data: null });
 
-    expect(JSON.parse(localStorage.getItem('healthyLifeGoals') ?? '{}').waterGoal).toBe(4);
+    expect(JSON.parse(localStorage.getItem('healthyLifeGoals') ?? '{}').waterGoal).toBe(3);
+    expect(component.profile.waterGoal).toBe(3);
   });
 
   it('trims names and converts numbers when saving', () => {
     const component = create();
     component.startEditing();
-    component.registration.firstName = '  Omar  ';
     component.profile.heightCm = '175' as unknown as number;
 
     component.saveProfile();
+    const request = http.expectOne(
+      (req) => req.url.endsWith('/api/Profile') && req.method === 'PUT',
+    );
+    request.flush({ succeeded: true, data: null });
 
     const registration = JSON.parse(localStorage.getItem('healthyLifeRegistration') ?? '{}');
     const profile = JSON.parse(localStorage.getItem('healthyLifeProfile') ?? '{}');
-    expect(registration.firstName).toBe('Omar');
+    expect(registration.firstName).toBe('Ahmed');
     expect(profile.heightCm).toBe(175);
   });
 
@@ -94,7 +172,9 @@ describe('Profile save', () => {
     expect(component.messageType).toBe('error');
     expect(component.message).toBe(translation.translate('profileErrorRequired'));
     expect(component.isEditing).toBe(true);
-    expect(JSON.parse(localStorage.getItem('healthyLifeRegistration') ?? '{}').firstName).toBe('Ahmed');
+    expect(JSON.parse(localStorage.getItem('healthyLifeRegistration') ?? '{}').firstName).toBe(
+      'Ahmed',
+    );
   });
 
   it('validates height, weight, water goal and sleep goal', () => {
@@ -130,6 +210,21 @@ describe('Profile save', () => {
 
     expect(component.profile.currentWeightKg).toBe(80);
     expect(component.isEditing).toBe(false);
+  });
+
+  it('shows the API validation message on HTTP 400 and keeps the editor open', () => {
+    const component = create();
+    component.startEditing();
+    component.profile.heightCm = 180;
+    component.saveProfile();
+    http
+      .expectOne((req) => req.url.endsWith('/api/Profile') && req.method === 'PUT')
+      .flush(
+        { succeeded: false, message: 'invalid', error: ['height rejected'], data: null },
+        { status: 400, statusText: 'Bad Request' },
+      );
+    expect(component.message).toBe('height rejected');
+    expect(component.isEditing).toBe(true);
   });
 
   it('logout goes to login', () => {

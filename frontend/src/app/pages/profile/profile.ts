@@ -1,9 +1,12 @@
+import { HttpClient } from '@angular/common/http';
 
-import { Component, OnInit } from '@angular/core';
+import { AuthError, AuthService } from '../../services/auth.service';
+import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { TranslationService } from '../../services/translation.service';
+import { environment } from '../../../environments/environment';
 
 interface RegistrationData {
   firstName?: string;
@@ -37,8 +40,13 @@ export class Profile implements OnInit {
   private readonly registrationKey = 'healthyLifeRegistration';
   private readonly profileKey = 'healthyLifeProfile';
   private readonly goalsKey = 'healthyLifeGoals';
+  private readonly localOverridesKey = 'healthyLifeProfileLocalOverrides';
+  private serverWaterGoalLiters: number | null = null;
+  private readonly apiBase = environment.apiBase.replace(/\/+$/, '');
 
   isEditing = false;
+  isLoading = false;
+  isSaving = false;
   message = '';
   messageType: 'success' | 'error' = 'success';
 
@@ -73,20 +81,166 @@ export class Profile implements OnInit {
     ];
   }
 
-  constructor(private router: Router, private translation: TranslationService) {}
+  constructor(
+    private router: Router,
+    private translation: TranslationService,
+    private http: HttpClient,
+    private auth: AuthService,
+    private cdr: ChangeDetectorRef,
+  ) {}
 
   t(key: string): string {
     return this.translation.translate(key);
   }
 
   ngOnInit(): void {
-    this.loadData();
+    this.loadLocalData();
     this.saveOriginalData();
+    this.loadProfileFromApi();
+  }
+
+  private loadProfileFromApi(): void {
+    this.isLoading = true;
+    this.http.get<unknown>(`${this.apiBase}/api/Profile`).subscribe({
+      next: (response) => {
+        try {
+          const payload = this.unwrapProfileResponse(response);
+          this.applyApiProfile(payload);
+          this.saveOriginalData();
+        } catch {
+          this.setMessage(this.t('profileErrorLoad'), 'error');
+        }
+        this.isLoading = false;
+        this.cdr.markForCheck();
+      },
+      error: (error) => {
+        this.setMessage(this.getApiErrorMessage(error), 'error');
+        this.isLoading = false;
+        this.cdr.markForCheck();
+      },
+    });
+  }
+
+  private unwrapProfileResponse(response: unknown): Record<string, unknown> {
+    if (!response || typeof response !== 'object' || Array.isArray(response))
+      throw new Error('Invalid profile');
+    const root = response as Record<string, unknown>;
+    if (root['succeeded'] === false || root['Succeeded'] === false) {
+      throw new AuthError(
+        typeof root['message'] === 'string' ? root['message'] : this.t('profileErrorLoad'),
+        null,
+      );
+    }
+    const data = root['data'] ?? root['Data'] ?? response;
+    if (!data || typeof data !== 'object' || Array.isArray(data))
+      throw new Error('Invalid profile');
+    return data as Record<string, unknown>;
+  }
+
+  private applyApiProfile(data: Record<string, unknown>): void {
+    const requiredNumber = (key: string): number => {
+      const value = Number(data[key]);
+      if (!Number.isFinite(value)) throw new Error(`Invalid profile ${key}`);
+      return value;
+    };
+    const genderMap: Record<string, number> = { Male: 1, Female: 2 };
+    const activityMap: Record<string, number> = {
+      Sedentary: 1,
+      LightlyActive: 2,
+      ModeratelyActive: 3,
+      VeryActive: 4,
+      ExtraActive: 5,
+    };
+    const goalMap: Record<string, number> = { WeightLoss: 1, Maintenance: 2, WeightGain: 3 };
+    const gender = genderMap[String(data['gender'])];
+    const activityLevel = activityMap[String(data['activityLevel'])];
+    const goal = goalMap[String(data['goal'])];
+    if (!gender || !activityLevel || !goal) throw new Error('Invalid profile enum value');
+    const currentWeight = data['currentWeightKg'];
+    const waterGoalMl = Number(data['dailyWaterGoalMl']);
+    this.serverWaterGoalLiters =
+      Number.isFinite(waterGoalMl) && waterGoalMl > 0 ? waterGoalMl / 1000 : null;
+    this.profile = {
+      ...this.profile,
+      heightCm: requiredNumber('heightCm'),
+      currentWeightKg:
+        currentWeight === null || currentWeight === undefined ? null : Number(currentWeight),
+      targetWeightKg: requiredNumber('targetWeightKg'),
+      gender,
+      activityLevel,
+      goal,
+      waterGoal: this.serverWaterGoalLiters ?? this.profile.waterGoal,
+      dateOfBirth: this.asString(data['birthDate']).slice(0, 10) || this.profile.dateOfBirth,
+    };
+    // The API exposes a combined fullName; edits remain local because PUT has no name fields.
+    const fullName = this.asString(data['fullName']);
+    const nameParts = fullName.split(/\s+/).filter(Boolean);
+    if (nameParts.length) {
+      this.registration.firstName = nameParts.shift();
+      this.registration.lastName = nameParts.join(' ');
+    }
+    this.registration.email = this.asString(data['email']) || this.registration.email;
+    this.registration.dateOfBirth = this.profile.dateOfBirth;
+    this.applyLocalOnlyOverrides();
+    this.persistLocalProfileCache();
+    if (this.serverWaterGoalLiters !== null) {
+      localStorage.setItem(
+        this.goalsKey,
+        JSON.stringify({
+          sleepGoal: this.profile.sleepGoal,
+          waterGoal: this.serverWaterGoalLiters,
+        }),
+      );
+    }
+  }
+
+  private asString(value: unknown): string {
+    return typeof value === 'string' ? value.trim() : '';
+  }
+
+  private applyLocalOnlyOverrides(): void {
+    try {
+      const raw = localStorage.getItem(this.localOverridesKey);
+      if (!raw) return;
+      const overrides = JSON.parse(raw) as Partial<RegistrationData>;
+      this.registration = { ...this.registration, ...overrides };
+      this.profile.dateOfBirth = overrides.dateOfBirth ?? this.profile.dateOfBirth;
+    } catch {
+      // Ignore malformed optional local-only overrides; server fields still load.
+    }
+  }
+
+  private persistLocalProfileCache(): void {
+    try {
+      localStorage.setItem(this.registrationKey, JSON.stringify(this.registration));
+      localStorage.setItem(this.profileKey, JSON.stringify(this.profile));
+    } catch {
+      /* Keep server data in view even if this cache is unavailable. */
+    }
+  }
+
+  private getApiErrorMessage(error: unknown): string {
+    const status = (error as { status?: number } | null)?.status;
+    if (status === 400) {
+      const body = (error as { error?: Record<string, unknown> } | null)?.error;
+      const errors = body?.['error'] ?? body?.['Error'] ?? body?.['errors'] ?? body?.['Errors'];
+      if (Array.isArray(errors))
+        return errors.filter((item): item is string => typeof item === 'string').join(' ');
+      if (errors && typeof errors === 'object') {
+        return Object.values(errors)
+          .flatMap((item) =>
+            Array.isArray(item)
+              ? item.filter((value): value is string => typeof value === 'string')
+              : [],
+          )
+          .join(' ');
+      }
+    }
+    return this.t('profileErrorSave');
   }
 
   get fullName(): string {
-    return `${this.registration.firstName ?? ''} ${this.registration.lastName ?? ''}`
-      .trim();
+    return `${this.registration.firstName ?? ''} ${this.registration.lastName ?? ''}`.trim();
   }
 
   get initials(): string {
@@ -106,7 +260,11 @@ export class Profile implements OnInit {
 
   get genderLabel(): string {
     const value = Number(this.profile.gender);
-    return value === 1 ? this.t('profileMale') : value === 2 ? this.t('profileFemale') : this.t('profileNotAdded');
+    return value === 1
+      ? this.t('profileMale')
+      : value === 2
+        ? this.t('profileFemale')
+        : this.t('profileNotAdded');
   }
 
   get activityLevelLabel(): string {
@@ -160,7 +318,7 @@ export class Profile implements OnInit {
     };
   }
 
-  private loadData(): void {
+  private loadLocalData(): void {
     try {
       const registrationData = localStorage.getItem(this.registrationKey);
 
@@ -181,15 +339,11 @@ export class Profile implements OnInit {
 
           // Support the field names used by older profile versions.
           heightCm: parsed.heightCm ?? parsed.height ?? null,
-          currentWeightKg:
-            parsed.currentWeightKg ?? parsed.weight ?? null,
+          currentWeightKg: parsed.currentWeightKg ?? parsed.weight ?? null,
           targetWeightKg: parsed.targetWeightKg ?? null,
         };
 
-        if (
-          this.profile.dateOfBirth &&
-          !this.registration.dateOfBirth
-        ) {
+        if (this.profile.dateOfBirth && !this.registration.dateOfBirth) {
           this.registration.dateOfBirth = this.profile.dateOfBirth;
         }
       }
@@ -199,18 +353,12 @@ export class Profile implements OnInit {
       if (savedGoals) {
         const goals = JSON.parse(savedGoals);
 
-        this.profile.waterGoal =
-          goals.waterGoal ?? this.profile.waterGoal;
+        this.profile.waterGoal = goals.waterGoal ?? this.profile.waterGoal;
 
-        this.profile.sleepGoal =
-          goals.sleepGoal ?? this.profile.sleepGoal;
-
+        this.profile.sleepGoal = goals.sleepGoal ?? this.profile.sleepGoal;
       }
     } catch {
-      this.setMessage(
-        this.t('profileErrorLoad'),
-        'error'
-      );
+      this.setMessage(this.t('profileErrorLoad'), 'error');
     }
   }
 
@@ -238,17 +386,13 @@ export class Profile implements OnInit {
       !this.registration.lastName?.trim() ||
       !this.registration.email?.trim()
     ) {
-      this.setMessage(
-        this.t('profileErrorRequired'),
-        'error'
-      );
+      this.setMessage(this.t('profileErrorRequired'), 'error');
       return;
     }
 
     if (
       this.profile.heightCm !== null &&
-      (Number(this.profile.heightCm) <= 0 ||
-        Number(this.profile.heightCm) > 300)
+      (Number(this.profile.heightCm) <= 0 || Number(this.profile.heightCm) > 300)
     ) {
       this.setMessage(this.t('profileErrorHeight'), 'error');
       return;
@@ -256,8 +400,7 @@ export class Profile implements OnInit {
 
     if (
       this.profile.currentWeightKg !== null &&
-      (Number(this.profile.currentWeightKg) <= 0 ||
-        Number(this.profile.currentWeightKg) > 500)
+      (Number(this.profile.currentWeightKg) <= 0 || Number(this.profile.currentWeightKg) > 500)
     ) {
       this.setMessage(this.t('profileErrorCurrentWeight'), 'error');
       return;
@@ -265,8 +408,7 @@ export class Profile implements OnInit {
 
     if (
       this.profile.targetWeightKg !== null &&
-      (Number(this.profile.targetWeightKg) <= 0 ||
-        Number(this.profile.targetWeightKg) > 500)
+      (Number(this.profile.targetWeightKg) <= 0 || Number(this.profile.targetWeightKg) > 500)
     ) {
       this.setMessage(this.t('profileErrorTargetWeight'), 'error');
       return;
@@ -290,23 +432,18 @@ export class Profile implements OnInit {
       return;
     }
 
-
     try {
       this.profile.waterGoal = Number(this.profile.waterGoal);
       this.profile.sleepGoal = Number(this.profile.sleepGoal);
 
-      this.registration.firstName =
-        this.registration.firstName.trim();
+      this.registration.firstName = this.registration.firstName.trim();
 
-      this.registration.lastName =
-        this.registration.lastName.trim();
+      this.registration.lastName = this.registration.lastName.trim();
 
-      this.registration.email =
-        this.registration.email.trim();
+      this.registration.email = this.registration.email.trim();
 
       this.profile.heightCm =
-        this.profile.heightCm === null ||
-        this.profile.heightCm === ('' as unknown as number)
+        this.profile.heightCm === null || this.profile.heightCm === ('' as unknown as number)
           ? null
           : Number(this.profile.heightCm);
 
@@ -322,51 +459,95 @@ export class Profile implements OnInit {
           ? null
           : Number(this.profile.targetWeightKg);
 
-      this.profile.gender =
-        this.profile.gender === ''
-          ? ''
-          : Number(this.profile.gender);
+      this.profile.gender = this.profile.gender === '' ? '' : Number(this.profile.gender);
 
       this.profile.activityLevel =
-        this.profile.activityLevel === ''
-          ? ''
-          : Number(this.profile.activityLevel);
+        this.profile.activityLevel === '' ? '' : Number(this.profile.activityLevel);
 
-      this.profile.goal =
-        this.profile.goal === ''
-          ? ''
-          : Number(this.profile.goal);
+      this.profile.goal = this.profile.goal === '' ? '' : Number(this.profile.goal);
 
-      this.profile.dateOfBirth =
-        this.registration.dateOfBirth ?? this.profile.dateOfBirth;
+      this.profile.dateOfBirth = this.registration.dateOfBirth ?? this.profile.dateOfBirth;
 
-      localStorage.setItem(
-        this.registrationKey,
-        JSON.stringify(this.registration)
-      );
+      if (
+        !this.profile.heightCm ||
+        !this.profile.targetWeightKg ||
+        !this.profile.gender ||
+        !this.profile.activityLevel ||
+        !this.profile.goal
+      ) {
+        this.setMessage(this.t('profileErrorRequired'), 'error');
+        return;
+      }
+      if (this.profile.heightCm < 50 || this.profile.heightCm > 250) {
+        this.setMessage(this.t('profileErrorHeight'), 'error');
+        return;
+      }
+      if (this.profile.targetWeightKg < 20 || this.profile.targetWeightKg > 300) {
+        this.setMessage(this.t('profileErrorTargetWeight'), 'error');
+        return;
+      }
+      if (
+        this.profile.currentWeightKg !== null &&
+        (this.profile.currentWeightKg < 20 || this.profile.currentWeightKg > 300)
+      ) {
+        this.setMessage(this.t('profileErrorCurrentWeight'), 'error');
+        return;
+      }
 
-      localStorage.setItem(
-        this.profileKey,
-        JSON.stringify(this.profile)
-      );
-
-      localStorage.setItem(
-        this.goalsKey,
-        JSON.stringify({
-          waterGoal: this.profile.waterGoal,
-          sleepGoal: this.profile.sleepGoal,
-        })
-      );
-
-      this.saveOriginalData();
-      this.isEditing = false;
-
-      this.setMessage(this.t('profileSaved'), 'success');
+      const request = {
+        gender: Number(this.profile.gender),
+        heightCm: this.profile.heightCm,
+        targetWeightKg: this.profile.targetWeightKg,
+        currentWeightKg: this.profile.currentWeightKg,
+        activityLevel: Number(this.profile.activityLevel),
+        goal: Number(this.profile.goal),
+      };
+      this.isSaving = true;
+      this.auth.updateProfile(request).subscribe({
+        next: () => {
+          try {
+            if (this.serverWaterGoalLiters !== null)
+              this.profile.waterGoal = this.serverWaterGoalLiters;
+            this.persistLocalProfileCache();
+            localStorage.setItem(this.registrationKey, JSON.stringify(this.registration));
+            localStorage.setItem(
+              this.localOverridesKey,
+              JSON.stringify({
+                firstName: this.registration.firstName,
+                lastName: this.registration.lastName,
+                email: this.registration.email,
+                dateOfBirth: this.registration.dateOfBirth,
+              }),
+            );
+            localStorage.setItem(
+              this.goalsKey,
+              JSON.stringify({
+                waterGoal: this.serverWaterGoalLiters ?? this.profile.waterGoal,
+                sleepGoal: this.profile.sleepGoal,
+              }),
+            );
+            this.saveOriginalData();
+            this.isEditing = false;
+            this.setMessage(this.t('profileSaved'), 'success');
+          } catch {
+            this.setMessage(this.t('profileErrorSave'), 'error');
+          }
+          this.isSaving = false;
+          this.cdr.markForCheck();
+        },
+        error: (error) => {
+          this.setMessage(
+            error instanceof AuthError && error.message
+              ? error.message
+              : this.getApiErrorMessage(error),
+            'error',
+          );
+          this.isSaving = false;
+          this.cdr.markForCheck();
+        },
+      });
     } catch {
-      this.setMessage(
-        this.t('profileErrorSave'),
-        'error'
-      );
+      this.setMessage(this.t('profileErrorSave'), 'error');
     }
   }
 
@@ -385,10 +566,7 @@ export class Profile implements OnInit {
     }
 
     if (file.size > 2 * 1024 * 1024) {
-      this.setMessage(
-        this.t('profileErrorImageSize'),
-        'error'
-      );
+      this.setMessage(this.t('profileErrorImageSize'), 'error');
       input.value = '';
       return;
     }
@@ -397,10 +575,7 @@ export class Profile implements OnInit {
 
     reader.onload = () => {
       this.profile.profileImage = String(reader.result ?? '');
-      this.setMessage(
-        this.t('profileImageSelected'),
-        'success'
-      );
+      this.setMessage(this.t('profileImageSelected'), 'success');
     };
 
     reader.onerror = () => {
@@ -413,10 +588,7 @@ export class Profile implements OnInit {
 
   removeImage(): void {
     this.profile.profileImage = '';
-    this.setMessage(
-      this.t('profileImageRemoved'),
-      'success'
-    );
+    this.setMessage(this.t('profileImageRemoved'), 'success');
   }
 
   logout(): void {
@@ -425,12 +597,8 @@ export class Profile implements OnInit {
     this.router.navigate(['/login']);
   }
 
-  private setMessage(
-    message: string,
-    type: 'success' | 'error'
-  ): void {
+  private setMessage(message: string, type: 'success' | 'error'): void {
     this.message = message;
     this.messageType = type;
   }
 }
-
