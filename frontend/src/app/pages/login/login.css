@@ -813,6 +813,43 @@
   }
 }
 
+/* ---------- Validation Message ---------- */
+
+.form-error {
+  margin: 14px 0 0;
+  padding: 11px 13px;
+
+  border: 1px solid #eecace;
+  border-radius: 9px;
+
+  background: #fef6f6;
+
+  color: #952d37;
+
+  text-align: center;
+
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+:host-context(html[data-theme='dark']) .form-error {
+  border: 1px solid var(--hl-border-strong);
+  background: var(--hl-surface-subtle);
+  color: var(--hl-text-secondary);
+}
+
+/* ---------- Submitting State ---------- */
+
+.submit-btn:disabled {
+  opacity: 0.65;
+
+  cursor: not-allowed;
+
+  transform: none;
+
+  box-shadow: none;
+}
+
 /* ---------- Reduced Motion ---------- */
 
 @media (prefers-reduced-motion: reduce) {
