@@ -109,6 +109,15 @@ describe('WaterTracker calculations and API integration', () => {
     expect(component.todayEntries).toEqual([]);
   });
 
+  it('does not duplicate the same error when both reads fail alike', async () => {
+    const component = TestBed.createComponent(WaterTracker).componentInstance;
+    component.ngOnInit();
+    httpTesting.expectOne(`${baseUrl}/api/Water/today`).flush({}, { status: 401, statusText: 'Unauthorized' });
+    httpTesting.expectOne(`${baseUrl}/api/Water/weekly`).flush({}, { status: 401, statusText: 'Unauthorized' });
+    const message = translation.translate('waterApiAuthError');
+    expect(component.errorMessage).toBe(message);
+  });
+
   it('shows a read error for unrecognized server response shapes', async () => {
     const component = await create({ succeeded: true, data: { somethingElse: 3 } }, []);
     expect(component.errorMessage).toContain(translation.translate('waterApiReadError'));

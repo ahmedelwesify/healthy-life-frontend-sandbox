@@ -255,7 +255,8 @@ export class WaterTracker implements OnInit, OnDestroy {
   }
 
   private appendError(current: string, next: string): string {
-    return current ? `${current} ${next}` : next;
+    if (!current) return next;
+    return current.includes(next) ? current : `${current} ${next}`;
   }
 
   private isApiFailure(value: unknown): boolean {
