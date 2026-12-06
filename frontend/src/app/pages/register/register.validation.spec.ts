@@ -1,8 +1,11 @@
 import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router } from '@angular/router';
 import { provideRouter } from '@angular/router';
 
 import { Register } from './register';
+import { environment } from '../../../environments/environment';
 
 describe('Register validation', () => {
   let component: Register;
@@ -22,7 +25,7 @@ describe('Register validation', () => {
     localStorage.clear();
     TestBed.configureTestingModule({
       imports: [Register],
-      providers: [provideRouter([])],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     });
     router = TestBed.inject(Router);
     vi.spyOn(router, 'navigate').mockResolvedValue(true);
@@ -31,6 +34,7 @@ describe('Register validation', () => {
 
   afterEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     vi.restoreAllMocks();
   });
 
@@ -112,7 +116,9 @@ describe('Register validation', () => {
     expect(router.navigate).not.toHaveBeenCalled();
   });
 
-  it('saves trimmed details without the password and goes to complete-profile', () => {
+  it('posts the exact RegisterDto, then saves details without the password and opens the code step', () => {
+    const http = TestBed.inject(HttpTestingController);
+
     component.registerForm.setValue({
       ...validValues,
       firstName: '  Ahmed ',
@@ -120,12 +126,50 @@ describe('Register validation', () => {
 
     component.onSubmit();
 
+    expect(component.submitting()).toBe(true);
+
+    const request = http.expectOne(
+      `${environment.apiBase.replace(/\/+$/, '')}/api/Auth/register`,
+    );
+    expect(request.request.body).toEqual({
+      firstName: 'Ahmed',
+      lastName: 'Ali',
+      dateOfBirth: '2004-09-20T00:00:00.000Z',
+      phoneNumber: '+201064875948',
+      email: 'ahmed@example.com',
+      password: 'Strong#123',
+      confirmPassword: 'Strong#123',
+    });
+    request.flush({ succeeded: true, message: 'ok', error: null, data: null });
+
     const raw = localStorage.getItem('healthyLifeRegistration') ?? '';
     const saved = JSON.parse(raw);
     expect(saved.firstName).toBe('Ahmed');
     expect(saved.email).toBe('ahmed@example.com');
     expect(raw).not.toContain('Strong#123');
     expect(saved.password).toBeUndefined();
-    expect(router.navigate).toHaveBeenCalledWith(['/complete-profile']);
+    expect(sessionStorage.getItem('healthyLifePendingVerification')).toBe('ahmed@example.com');
+    expect(component.submitting()).toBe(false);
+    expect(router.navigate).toHaveBeenCalledWith(['/verify-email']);
+    http.verify();
+  });
+
+  it('shows the backend error and stays on the page when register fails', () => {
+    const http = TestBed.inject(HttpTestingController);
+
+    component.registerForm.setValue(validValues);
+    component.onSubmit();
+
+    http
+      .expectOne(`${environment.apiBase.replace(/\/+$/, '')}/api/Auth/register`)
+      .flush(
+        { succeeded: false, message: 'generic', error: ['Email already used'], data: null },
+        { status: 400, statusText: 'Bad Request' },
+      );
+
+    expect(component.errorMessage()).toBe('Email already used');
+    expect(component.submitting()).toBe(false);
+    expect(localStorage.getItem('healthyLifeRegistration')).toBeNull();
+    expect(router.navigate).not.toHaveBeenCalled();
   });
 });

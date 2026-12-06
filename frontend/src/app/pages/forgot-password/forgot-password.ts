@@ -1,7 +1,9 @@
-import { Component, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { Observable, finalize } from 'rxjs';
+import { AuthError, AuthService } from '../../services/auth.service';
 import { TranslationService } from '../../services/translation.service';
 
 type ResetStep = 'email' | 'code' | 'password' | 'success';
@@ -20,9 +22,15 @@ export class ForgotPassword {
     return this.translation.translate(key);
   }
 
-  // Demo mode: for testing the UI only.
-  // Set to false when connecting the real backend.
-  readonly demoMode = true;
+  private readonly auth = inject(AuthService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
+  // The page now talks to the real backend. The template still reads this
+  // flag to pick between the demo and the real success text.
+  readonly demoMode = false;
+
+  /** Reset token returned by verify-otp, needed by reset-password. */
+  private resetToken = '';
 
   step: ResetStep = 'email';
 
@@ -57,32 +65,32 @@ export class ForgotPassword {
 
     this.email = normalizedEmail;
 
-    if (this.demoMode) {
-      this.message =
-        this.t('fpMsgDemo1');
+    this.run(this.auth.forgotPassword(normalizedEmail), () => {
+      this.message = this.t('fpMsgSent');
       this.step = 'code';
-      return;
-    }
-
-    this.error = this.t('fpMsgApi');
+    });
   }
 
   verifyCode(): void {
     this.clearMessages();
 
-    if (!this.verificationCode.trim()) {
+    const code = this.verificationCode.trim();
+
+    if (!code) {
       this.error = this.t('fpMsgCode');
       return;
     }
 
-    if (this.demoMode) {
-      this.message =
-        this.t('fpMsgDemo2');
-      this.step = 'password';
+    if (!/^\d{6}$/.test(code)) {
+      this.error = this.t('fpMsgCodeLen');
       return;
     }
 
-    this.error = this.t('fpMsgCodeApi');
+    this.run(this.auth.verifyOtp(this.email, code), (token) => {
+      this.resetToken = token;
+      this.message = this.t('fpMsgCodeOk');
+      this.step = 'password';
+    });
   }
 
   resetPassword(): void {
@@ -98,18 +106,25 @@ export class ForgotPassword {
       return;
     }
 
-    if (this.demoMode) {
-      this.message =
-        this.t('fpMsgDemo3');
-      this.step = 'success';
-      return;
-    }
-
-    this.error = this.t('fpMsgApi');
+    this.run(
+      this.auth.resetPassword({
+        email: this.email,
+        token: this.resetToken,
+        newPassword: this.newPassword,
+        confirmNewPassword: this.confirmPassword,
+      }),
+      () => {
+        this.resetToken = '';
+        this.newPassword = '';
+        this.confirmPassword = '';
+        this.step = 'success';
+      },
+    );
   }
 
   backToEmail(): void {
     this.step = 'email';
+    this.resetToken = '';
     this.verificationCode = '';
     this.newPassword = '';
     this.confirmPassword = '';
@@ -123,5 +138,47 @@ export class ForgotPassword {
   private clearMessages(): void {
     this.error = '';
     this.message = '';
+  }
+
+  /** Runs one API call with the loading flag and shows the backend's error. */
+  private run<T>(call: Observable<T>, onSuccess: (value: T) => void): void {
+    if (this.loading) {
+      return;
+    }
+
+    this.loading = true;
+
+    call
+      .pipe(
+        finalize(() => {
+          this.loading = false;
+          this.changeDetector.markForCheck();
+        }),
+      )
+      .subscribe({
+        next: (value) => {
+          onSuccess(value);
+          this.changeDetector.markForCheck();
+        },
+        error: (error: unknown) => {
+          this.error = this.describe(error);
+          this.changeDetector.markForCheck();
+        },
+      });
+  }
+
+  /** The backend's own message when it sent one, otherwise a translated one. */
+  private describe(error: unknown): string {
+    if (error instanceof AuthError) {
+      if (error.status === 0) {
+        return this.t('authLoginOffline');
+      }
+
+      if (error.message) {
+        return error.message;
+      }
+    }
+
+    return this.t('fpMsgFailed');
   }
 }

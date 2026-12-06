@@ -1,27 +1,40 @@
 import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
 import { Router, provideRouter } from '@angular/router';
 
 import { TranslationService } from '../../services/translation.service';
 import { ForgotPassword } from './forgot-password';
+import { environment } from '../../../environments/environment';
 
-describe('ForgotPassword steps (demo mode)', () => {
+const api = (path: string) => `${environment.apiBase.replace(/\/+$/, '')}/api/Auth/${path}`;
+const ok = (data: unknown = null) => ({ succeeded: true, message: 'ok', error: null, data });
+const fail = (reason: string) => ({ succeeded: false, message: 'generic', error: [reason], data: null });
+
+describe('ForgotPassword steps (live API)', () => {
   let component: ForgotPassword;
   let translation: TranslationService;
   let router: Router;
+  let http: HttpTestingController;
 
   beforeEach(() => {
     localStorage.clear();
     TestBed.configureTestingModule({
       imports: [ForgotPassword],
-      providers: [provideRouter([])],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     });
     translation = TestBed.inject(TranslationService);
     router = TestBed.inject(Router);
+    http = TestBed.inject(HttpTestingController);
     vi.spyOn(router, 'navigate').mockResolvedValue(true);
     component = TestBed.createComponent(ForgotPassword).componentInstance;
   });
 
   afterEach(() => {
+    http.verify();
     localStorage.clear();
     vi.restoreAllMocks();
   });
@@ -50,6 +63,10 @@ describe('ForgotPassword steps (demo mode)', () => {
     component.email = '  ahmed@example.com ';
     component.sendVerificationCode();
 
+    const request = http.expectOne(api('forgot-password'));
+    expect(request.request.body).toEqual({ email: 'ahmed@example.com' });
+    request.flush(ok('sent'));
+
     expect(component.step).toBe('code');
     expect(component.email).toBe('ahmed@example.com');
     expect(component.error).toBe('');
@@ -66,10 +83,39 @@ describe('ForgotPassword steps (demo mode)', () => {
 
   it('moves to the password step after a code is entered', () => {
     component.step = 'code';
+    component.email = 'ahmed@example.com';
     component.verificationCode = '123456';
     component.verifyCode();
 
+    const request = http.expectOne(api('verify-otp'));
+    expect(request.request.body).toEqual({ email: 'ahmed@example.com', otp: '123456' });
+    request.flush(ok('reset-token'));
+
     expect(component.step).toBe('password');
+  });
+
+  it('rejects a code that is not 6 digits without calling the API', () => {
+    component.step = 'code';
+    component.verificationCode = '12345';
+    component.verifyCode();
+
+    expect(component.error).toBe(translation.translate('fpMsgCodeLen'));
+    http.expectNone(api('verify-otp'));
+  });
+
+  it('shows the backend message for a wrong code and stays on the code step', () => {
+    component.step = 'code';
+    component.email = 'ahmed@example.com';
+    component.verificationCode = '123456';
+    component.verifyCode();
+
+    http
+      .expectOne(api('verify-otp'))
+      .flush(fail('bad code'), { status: 400, statusText: 'Bad Request' });
+
+    expect(component.step).toBe('code');
+    expect(component.error).toBe('bad code');
+    expect(component.loading).toBe(false);
   });
 
   it('rejects short passwords and mismatched passwords', () => {
@@ -87,10 +133,24 @@ describe('ForgotPassword steps (demo mode)', () => {
   });
 
   it('reaches the success step with matching passwords', () => {
-    component.step = 'password';
+    component.email = 'ahmed@example.com';
+    component.step = 'code';
+    component.verificationCode = '123456';
+    component.verifyCode();
+    http.expectOne(api('verify-otp')).flush(ok('reset-token'));
+
     component.newPassword = 'LongEnough1';
     component.confirmPassword = 'LongEnough1';
     component.resetPassword();
+
+    const request = http.expectOne(api('reset-password'));
+    expect(request.request.body).toEqual({
+      email: 'ahmed@example.com',
+      token: 'reset-token',
+      newPassword: 'LongEnough1',
+      confirmNewPassword: 'LongEnough1',
+    });
+    request.flush(ok('done'));
 
     expect(component.step).toBe('success');
     expect(component.error).toBe('');

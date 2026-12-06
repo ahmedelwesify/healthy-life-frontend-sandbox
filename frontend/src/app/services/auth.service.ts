@@ -30,8 +30,34 @@ export interface AuthUser {
   role: string;
 }
 
+/** POST /api/Auth/register (RegisterDto in swagger.json). */
+export interface RegisterRequest {
+  firstName: string;
+  lastName: string;
+  /** ISO date-time, e.g. 2000-05-17T00:00:00.000Z. */
+  dateOfBirth: string;
+  phoneNumber: string;
+  email: string;
+  password: string;
+  confirmPassword: string;
+}
+
+/** POST /api/Auth/verify-registration-otp (VerifyRegistrationOtpDto). */
+export interface VerifyRegistrationOtpRequest {
+  email: string;
+  otp: string;
+}
+
+/** POST /api/Auth/reset-password (ResetPasswordDto). */
+export interface ResetPasswordRequest {
+  email: string;
+  token: string;
+  newPassword: string;
+  confirmNewPassword: string;
+}
+
 /**
- * A login that did not succeed, carrying the backend's own message when it
+ * An auth call that did not succeed, carrying the backend's own message when it
  * sent one. The backend puts the real reason in `error[]` and keeps `message`
  * generic, so `errors[0]` is usually the useful text.
  */
@@ -92,15 +118,20 @@ function envelopeMessage(envelope: UnknownRecord | null): string {
 /**
  * Connects the app to the ASP.NET Core backend's authentication endpoints.
  *
- * Only login is implemented: the backend has register, forgot-password,
- * verify-otp and reset-password too, but nothing in the app calls them yet.
- * The API has been read from the backend source, not called live, so the
- * response key casing is accepted in both forms.
+ * Covers login, register, verify-registration-otp, forgot-password,
+ * verify-otp and reset-password. Request bodies follow the backend's
+ * swagger.json exactly (RegisterDto, VerifyRegistrationOtpDto,
+ * ForgotPasswordDto, VerifyOtpDto, ResetPasswordDto). The spec publishes no
+ * response schemas, so responses are read from the {succeeded, message,
+ * error, data} envelope and the key casing is accepted in both forms.
  */
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   /** localStorage key; follows the app's healthyLife* naming. */
   static readonly STORAGE_KEY = 'healthyLifeAuth';
+
+  /** sessionStorage key for the email that is waiting for its code. */
+  static readonly PENDING_KEY = 'healthyLifePendingVerification';
 
   private readonly http = inject(HttpClient);
   private readonly baseUrl = environment.apiBase.replace(/\/+$/, '');
@@ -123,6 +154,107 @@ export class AuthService {
     return this.http.post<unknown>(`${this.baseUrl}/api/auth/login`, { email, password }).pipe(
       map((response) => this.readSession(response)),
       tap((session) => this.save(session)),
+      catchError((error: unknown) => throwError(() => this.toAuthError(error))),
+    );
+  }
+
+  /**
+   * POST /api/Auth/register. Emits the backend's message; the account is not
+   * usable until the emailed code is confirmed with verifyRegistrationOtp.
+   */
+  register(request: RegisterRequest): Observable<string> {
+    return this.postEnvelope('register', request).pipe(map((envelope) => envelope.message));
+  }
+
+  /** POST /api/Auth/verify-registration-otp. Emits the backend's message. */
+  verifyRegistrationOtp(request: VerifyRegistrationOtpRequest): Observable<string> {
+    return this.postEnvelope('verify-registration-otp', request).pipe(
+      map((envelope) => envelope.message),
+    );
+  }
+
+  /**
+   * POST /api/Auth/forgot-password. The backend answers success even for an
+   * unknown email, so a success here does not prove the account exists.
+   */
+  forgotPassword(email: string): Observable<string> {
+    return this.postEnvelope('forgot-password', { email }).pipe(
+      map((envelope) => envelope.message),
+    );
+  }
+
+  /**
+   * POST /api/Auth/verify-otp. Emits the reset token that reset-password needs.
+   *
+   * The spec has no response schema, so the token is read from `data` as a
+   * plain string or as { token }. If neither is present this fails instead of
+   * guessing.
+   */
+  verifyOtp(email: string, otp: string): Observable<string> {
+    return this.postEnvelope('verify-otp', { email, otp }).pipe(
+      map((envelope) => {
+        const data = envelope.data;
+        const token =
+          typeof data === 'string' ? data.trim() : pickString(asRecord(data), 'token', 'Token');
+
+        if (!token) {
+          throw new AuthError(envelope.message, null, []);
+        }
+
+        return token;
+      }),
+    );
+  }
+
+  /** POST /api/Auth/reset-password. Emits the backend's message. */
+  resetPassword(request: ResetPasswordRequest): Observable<string> {
+    return this.postEnvelope('reset-password', request).pipe(map((envelope) => envelope.message));
+  }
+
+  /** The email waiting for its registration code, kept for the verify page. */
+  pendingVerificationEmail(): string {
+    try {
+      return sessionStorage.getItem(AuthService.PENDING_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  }
+
+  setPendingVerificationEmail(email: string): void {
+    try {
+      if (email) {
+        sessionStorage.setItem(AuthService.PENDING_KEY, email);
+      } else {
+        sessionStorage.removeItem(AuthService.PENDING_KEY);
+      }
+    } catch (error) {
+      console.error('Unable to keep the pending verification email:', error);
+    }
+  }
+
+  /**
+   * Posts to /api/Auth/{path} and unwraps the envelope. Fails with an
+   * AuthError carrying error[0] when the backend reports failure.
+   */
+  private postEnvelope(
+    path: string,
+    body: object,
+  ): Observable<{ message: string; data: unknown }> {
+    return this.http.post<unknown>(`${this.baseUrl}/api/Auth/${path}`, body).pipe(
+      map((response) => {
+        const envelope = asRecord(response);
+        const errors = errorList(envelope?.['error'] ?? envelope?.['Error']);
+        const succeeded = envelope?.['succeeded'] ?? envelope?.['Succeeded'];
+
+        if (succeeded === false) {
+          throw new AuthError(errors[0] ?? envelopeMessage(envelope), null, errors);
+        }
+
+        return {
+          message: envelopeMessage(envelope),
+          data: envelope?.['data'] ?? envelope?.['Data'] ?? null,
+        };
+      }),
       catchError((error: unknown) => throwError(() => this.toAuthError(error))),
     );
   }
@@ -222,11 +354,30 @@ export class AuthService {
 
     if (error instanceof HttpErrorResponse) {
       const envelope = asRecord(error.error);
-      const errors = errorList(envelope?.['error'] ?? envelope?.['Error']);
+      let errors = errorList(envelope?.['error'] ?? envelope?.['Error']);
+
+      // Model-validation failures (e.g. a bad email on register) skip the
+      // envelope and come back as ASP.NET ProblemDetails: { errors: { Field: [msg] } }.
+      if (errors.length === 0) {
+        errors = this.problemDetailsErrors(envelope?.['errors']);
+      }
 
       return new AuthError(errors[0] ?? envelopeMessage(envelope), error.status, errors);
     }
 
     return new AuthError('');
+  }
+
+  /** Flattens ProblemDetails' per-field messages, dropping repeats. */
+  private problemDetailsErrors(value: unknown): string[] {
+    const record = asRecord(value);
+
+    if (!record) {
+      return [];
+    }
+
+    const messages = Object.values(record).flatMap((item) => errorList(item));
+
+    return [...new Set(messages)];
   }
 }

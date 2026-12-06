@@ -23,6 +23,12 @@ import('./pages/register/register').then((m) => m.Register),
 },
 
 {
+path: 'verify-email',
+loadComponent: () =>
+import('./pages/verify-email/verify-email').then((m) => m.VerifyEmail),
+},
+
+{
 path: 'forgot-password',
 loadComponent: () =>
 import('./pages/forgot-password/forgot-password').then(

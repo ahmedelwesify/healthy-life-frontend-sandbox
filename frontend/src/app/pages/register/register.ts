@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import {
   AbstractControl,
   FormBuilder,
@@ -9,6 +9,8 @@ import {
   ValidatorFn,
 } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { finalize } from 'rxjs';
+import { AuthError, AuthService } from '../../services/auth.service';
 import { TranslationService } from '../../services/translation.service';
 
 const passwordMatchValidator: ValidatorFn = (
@@ -66,6 +68,7 @@ const notFutureDateValidator: ValidatorFn = (
 })
 export class Register {
   private readonly translation = inject(TranslationService);
+  private readonly auth = inject(AuthService);
 
   t(key: string): string {
     return this.translation.translate(key);
@@ -74,6 +77,12 @@ export class Register {
   today = this.getLocalDateString();
 
   submitted = false;
+
+  /** True while the register request is in flight. */
+  readonly submitting = signal(false);
+
+  /** The backend's message (or a translated one) when registration fails. */
+  readonly errorMessage = signal('');
   showPassword = false;
   showConfirmPassword = false;
 
@@ -153,6 +162,11 @@ export class Register {
   }
 
   onSubmit(): void {
+    if (this.submitting()) {
+      return;
+    }
+
+    this.errorMessage.set('');
     this.submitted = true;
     this.registerForm.markAllAsTouched();
     this.registerForm.updateValueAndValidity();
@@ -177,21 +191,54 @@ export class Register {
 
     const formValue = this.registerForm.getRawValue();
 
-    // Store only the registration details needed by Complete Profile.
+    const email = String(formValue.email).trim();
+
+    // Keep the non-secret details the Complete Profile page reads.
     // Never store passwords in localStorage.
     const registrationData = {
       firstName: String(formValue.firstName).trim(),
       lastName: String(formValue.lastName).trim(),
       dateOfBirth: String(formValue.dateOfBirth),
       phone: String(formValue.phone).trim(),
-      email: String(formValue.email).trim(),
+      email,
     };
 
-    localStorage.setItem(
-      'healthyLifeRegistration',
-      JSON.stringify(registrationData)
-    );
+    this.submitting.set(true);
 
-    this.router.navigate(['/complete-profile']);
+    this.auth
+      .register({
+        firstName: registrationData.firstName,
+        lastName: registrationData.lastName,
+        // The date input gives yyyy-MM-dd; the API field is a date-time.
+        dateOfBirth: `${registrationData.dateOfBirth}T00:00:00.000Z`,
+        phoneNumber: registrationData.phone.replace(/[\s()-]/g, ''),
+        email,
+        password: String(formValue.password),
+        confirmPassword: String(formValue.confirmPassword),
+      })
+      .pipe(finalize(() => this.submitting.set(false)))
+      .subscribe({
+        next: () => {
+          localStorage.setItem('healthyLifeRegistration', JSON.stringify(registrationData));
+          this.auth.setPendingVerificationEmail(email);
+          void this.router.navigate(['/verify-email']);
+        },
+        error: (error: unknown) => this.errorMessage.set(this.describe(error)),
+      });
+  }
+
+  /** The backend's own message when it sent one, otherwise a translated one. */
+  private describe(error: unknown): string {
+    if (error instanceof AuthError) {
+      if (error.status === 0) {
+        return this.t('authLoginOffline');
+      }
+
+      if (error.message) {
+        return error.message;
+      }
+    }
+
+    return this.t('authRegisterFailed');
   }
 }

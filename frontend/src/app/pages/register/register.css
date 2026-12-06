@@ -736,3 +736,11 @@
     font-size: 12px;
   }
 }
+/* ---------- Submitting State ---------- */
+
+.submit-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
