@@ -1,112 +1,69 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslationService } from '../../services/translation.service';
 import { Nutrition } from './nutrition';
 
-describe('Nutrition food search messages', () => {
+describe('Nutrition FoodSearch API', () => {
   let component: Nutrition;
+  let http: HttpTestingController;
   let translation: TranslationService;
-
-  const product = {
-    code: '1',
-    product_name: 'Oats',
-    brands: 'Test',
-    nutriments: {
-      'energy-kcal_100g': 370,
-      proteins_100g: 13,
-      carbohydrates_100g: 60,
-      fat_100g: 7,
-    },
-  };
 
   beforeEach(() => {
     localStorage.clear();
-    TestBed.configureTestingModule({ imports: [Nutrition] });
+    TestBed.configureTestingModule({
+      imports: [Nutrition],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    http = TestBed.inject(HttpTestingController);
     translation = TestBed.inject(TranslationService);
     component = TestBed.createComponent(Nutrition).componentInstance;
   });
 
   afterEach(() => {
-    vi.restoreAllMocks();
+    http.verify();
     localStorage.clear();
-  });
-
-  it('asks for at least 2 characters', async () => {
-    component.searchQuery = 'a';
-
-    await component.searchFoods();
-
-    expect(component.errorMessage).toBe(translation.translate('nutSearchMin'));
-  });
-
-  it('shows the offline message when the network fails', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
-    component.searchQuery = 'oats';
-
-    await component.searchFoods();
-
-    expect(component.errorMessage).toBe(translation.translate('nutSearchOffline'));
-    expect(component.isLoading).toBe(false);
-    vi.unstubAllGlobals();
-  });
-
-  it('shows the server message when the service answers with an error', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) }));
-    component.searchQuery = 'oats';
-
-    await component.searchFoods();
-
-    expect(component.errorMessage).toBe(translation.translate('nutSearchServer'));
-    vi.unstubAllGlobals();
-  });
-
-  it('shows the timeout message when the request is aborted', async () => {
-    const abort = Object.assign(new Error('aborted'), { name: 'AbortError' });
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(abort));
-    component.searchQuery = 'oats';
-
-    await component.searchFoods();
-
-    expect(component.errorMessage).toBe(translation.translate('nutSearchTimeout'));
-    vi.unstubAllGlobals();
-  });
-
-  it('shows the no-results message for an empty answer', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ products: [] }) }));
-    component.searchQuery = 'zzzz';
-
-    await component.searchFoods();
-
-    expect(component.errorMessage).toBe(translation.translate('nutSearchNone'));
-    vi.unstubAllGlobals();
-  });
-
-  it('lists foods with complete data and no error', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ products: [product] }) }));
-    component.searchQuery = 'oats';
-
-    await component.searchFoods();
-
-    expect(component.foods.length).toBe(1);
-    expect(component.errorMessage).toBe('');
-    vi.unstubAllGlobals();
-  });
-
-  it('shows Arabic messages in Arabic mode', async () => {
-    translation.setLanguage('ar');
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
-    component.searchQuery = 'oats';
-
-    await component.searchFoods();
-
-    expect(component.errorMessage).toBe('تعذّر الوصول إلى قاعدة بيانات الأطعمة. تأكد من اتصال الإنترنت وحاول مرة أخرى.');
-    vi.unstubAllGlobals();
     translation.setLanguage('en');
   });
 
-  it('asks to choose a food before adding to the log', () => {
-    component.addFoodToLog();
+  it('requires at least two characters before searching', async () => {
+    component.searchQuery = 'a';
+    await component.searchFoods();
+    expect(component.errorMessage).toBe(translation.translate('nutSearchMin'));
+    http.expectNone(() => true);
+  });
 
-    expect(component.errorMessage).toBe(translation.translate('nutPickFood'));
+  it('searches backend foods for the selected meal and maps integer IDs and macros', async () => {
+    component.searchQuery = 'eggs';
+    component.selectedMeal = 'Breakfast';
+    const pending = component.searchFoods();
+    const request = http.expectOne(req => req.url.endsWith('/api/FoodSearch/foods'));
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.get('query')).toBe('eggs');
+    expect(request.request.params.get('category')).toBe('breakfast');
+    request.flush([{ id: 3, name: 'Eggs', category: 'Breakfast', caloriesPer100g: 155, proteinPer100g: 13, carbsPer100g: 1.1, fatPer100g: 11 }]);
+    await pending;
+    expect(component.foods).toEqual([{
+      id: 3, name: 'Eggs', brand: '', image: null,
+      nutrients: { calories: 155, protein: 13, carbs: 1.1, fat: 11, fiber: null, sugar: null },
+    }]);
+    expect(component.errorMessage).toBe('');
+  });
+
+  it('shows the localized validation error for 400 and 415', async () => {
+    component.searchQuery = 'eggs';
+    const pending = component.searchFoods();
+    http.expectOne(req => req.url.endsWith('/api/FoodSearch/foods')).flush({}, { status: 415, statusText: 'Unsupported Media Type' });
+    await pending;
+    expect(component.errorMessage).toBe(translation.translate('nutritionApiValidationError'));
+  });
+
+  it('shows a localized API error for network failures', async () => {
+    component.searchQuery = 'eggs';
+    const pending = component.searchFoods();
+    http.expectOne(req => req.url.endsWith('/api/FoodSearch/foods')).flush({}, { status: 0, statusText: 'Network error' });
+    await pending;
+    expect(component.errorMessage).toBe(translation.translate('nutritionApiError'));
   });
 });

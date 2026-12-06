@@ -65,25 +65,25 @@
             <div class="target-card-top"><span class="target-icon">🔥</span><span class="target-caption">{{ t('nutritionDailyCalories') }}</span></div>
             <strong>{{ dailyTarget | number:'1.0-0' }} <small>kcal</small></strong>
             <div class="progress-track"><span [style.width.%]="dailyTarget > 0 ? Math.min(100, totalCalories / dailyTarget * 100) : 0"></span></div>
-            <p>{{ totalCalories | number:'1.0-0' }} {{ t('nutritionKcalConsumed') }}</p>
+            <p>{{ dailyConsumedCalories | number:'1.0-0' }} {{ t('nutritionKcalConsumed') }}</p>
           </article>
           <article class="target-card protein-target">
             <div class="target-card-top"><span class="target-icon">💪</span><span class="target-caption">{{ t('nutritionProteinLabel') }}</span></div>
             <strong>{{ proteinTarget | number:'1.0-0' }} <small>g</small></strong>
-            <div class="progress-track"><span [style.width.%]="proteinTarget > 0 ? Math.min(100, totalProtein / proteinTarget * 100) : 0"></span></div>
-            <p>{{ totalProtein | number:'1.0-1' }} {{ t('nutritionGramsConsumed') }}</p>
+            <div class="progress-track"><span [style.width.%]="proteinTarget > 0 ? Math.min(100, dailyConsumedProtein / proteinTarget * 100) : 0"></span></div>
+            <p>{{ dailyConsumedProtein | number:'1.0-1' }} {{ t('nutritionGramsConsumed') }}</p>
           </article>
           <article class="target-card carbs-target">
             <div class="target-card-top"><span class="target-icon">🌾</span><span class="target-caption">{{ t('nutritionCarbsLabel') }}</span></div>
             <strong>{{ carbsTarget | number:'1.0-0' }} <small>g</small></strong>
-            <div class="progress-track"><span [style.width.%]="carbsTarget > 0 ? Math.min(100, totalCarbs / carbsTarget * 100) : 0"></span></div>
-            <p>{{ totalCarbs | number:'1.0-1' }} {{ t('nutritionGramsConsumed') }}</p>
+            <div class="progress-track"><span [style.width.%]="carbsTarget > 0 ? Math.min(100, dailyConsumedCarbs / carbsTarget * 100) : 0"></span></div>
+            <p>{{ dailyConsumedCarbs | number:'1.0-1' }} {{ t('nutritionGramsConsumed') }}</p>
           </article>
           <article class="target-card fat-target">
             <div class="target-card-top"><span class="target-icon">🥑</span><span class="target-caption">{{ t('nutritionFatLabel') }}</span></div>
             <strong>{{ fatTarget | number:'1.0-0' }} <small>g</small></strong>
-            <div class="progress-track"><span [style.width.%]="fatTarget > 0 ? Math.min(100, totalFat / fatTarget * 100) : 0"></span></div>
-            <p>{{ totalFat | number:'1.0-1' }} {{ t('nutritionGramsConsumed') }}</p>
+            <div class="progress-track"><span [style.width.%]="fatTarget > 0 ? Math.min(100, dailyConsumedFat / fatTarget * 100) : 0"></span></div>
+            <p>{{ dailyConsumedFat | number:'1.0-1' }} {{ t('nutritionGramsConsumed') }}</p>
           </article>
         </div>
       </ng-container>
@@ -324,9 +324,18 @@
     <section class="content-card generate-section" id="generate-plan">
       <h2>{{ t('nutritionGeneratePlan') }}</h2>
       <p>{{ t('nutritionPlanDescription') }}</p>
-      <button class="primary-button" type="button" [disabled]="!profile" (click)="generatePlan()">✨ {{ t('nutritionGenerateMyPlan') }}</button>
+      <button class="primary-button" type="button" [disabled]="!profile || planLoading" (click)="generatePlan()">✨ {{ planLoading ? t('nutritionSearching') : t('nutritionGenerateMyPlan') }}</button>
       <p class="message" *ngIf="message" role="status">{{ message }}</p>
     </section>
+
+    <div class="message-box error-message" *ngIf="planError" role="alert">{{ planError }}</div>
+    <div class="loading-state" *ngIf="planLoading" aria-live="polite">
+      <span class="loading-spinner" aria-hidden="true"></span>
+      <p>{{ t('nutritionSearchingDatabase') }}</p>
+    </div>
+    <div class="empty-state" *ngIf="!planLoading && !planError && !generated">
+      <span>🍽️</span><h3>{{ t('nutritionGeneratePlan') }}</h3><p>{{ t('nutritionPlanDescription') }}</p>
+    </div>
 
     <section class="content-card generated-plan-card" *ngIf="generated" id="meal-plan">
       <div class="section-heading plan-table-heading">
@@ -334,6 +343,12 @@
           <span class="welcome-badge">{{ t('nutritionDaily') }}</span>
           <h2>{{ t('nutritionYourMealPlan') }}</h2>
           <p>{{ t('nutritionPlanInstructions') }}</p>
+          <p class="message" *ngIf="planSummary.plannedCalories !== null">{{ t('nutritionPlannedCalories') }}: {{ planSummary.plannedCalories | number:'1.0-1' }} kcal</p>
+          <p class="message" *ngIf="planSummary.totalCalories !== null">{{ t('nutritionPlanTotals') }}: {{ planSummary.totalCalories | number:'1.0-1' }} kcal</p>
+          <p class="message" *ngIf="planSummary.consumedCalories !== null">{{ t('nutritionConsumedCalories') }}: {{ planSummary.consumedCalories | number:'1.0-1' }} kcal</p>
+          <p class="message" *ngIf="planSummary.proteinConsumed !== null || planSummary.carbsConsumed !== null || planSummary.fatConsumed !== null">{{ t('nutritionConsumedMacros') }}: P {{ planSummary.proteinConsumed ?? 0 | number:'1.0-1' }} g · C {{ planSummary.carbsConsumed ?? 0 | number:'1.0-1' }} g · F {{ planSummary.fatConsumed ?? 0 | number:'1.0-1' }} g</p>
+          <p class="message" *ngIf="planSummary.remainingCalories !== null">{{ t('nutritionCaloriesRemaining') }}: {{ planSummary.remainingCalories | number:'1.0-1' }} kcal</p>
+          <p class="message" *ngIf="planNotice" role="status">{{ planNotice }}</p>
         </div>
         <button type="button" class="secondary-button" (click)="generatePlan()">↻ {{ t('nutritionGenerateAgain') }}</button>
       </div>
