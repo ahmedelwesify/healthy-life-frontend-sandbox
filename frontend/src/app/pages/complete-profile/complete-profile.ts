@@ -9,6 +9,7 @@ import {
   Validators,
 } from '@angular/forms';
 import { Router } from '@angular/router';
+import { AuthError, AuthService } from '../../services/auth.service';
 import { TranslationService } from '../../services/translation.service';
 
 @Component({
@@ -20,6 +21,7 @@ import { TranslationService } from '../../services/translation.service';
 })
 export class CompleteProfile {
   private readonly translation = inject(TranslationService);
+  private readonly auth = inject(AuthService);
 
   t(key: string): string {
     return this.translation.translate(key);
@@ -71,6 +73,8 @@ export class CompleteProfile {
   }
 
   submitError = '';
+  isSubmitting = false;
+  showRegisterLink = false;
 
   goToRegister(): void {
     this.router.navigate(['/register']);
@@ -78,6 +82,7 @@ export class CompleteProfile {
 
   onSubmit(): void {
     this.submitError = '';
+    this.showRegisterLink = false;
     this.profileForm.markAllAsTouched();
 
     if (this.profileForm.invalid) {
@@ -90,6 +95,7 @@ export class CompleteProfile {
 
     if (!registrationData) {
       this.submitError = this.t('cpAlert1');
+      this.showRegisterLink = true;
       return;
     }
 
@@ -99,6 +105,7 @@ export class CompleteProfile {
       registration = JSON.parse(registrationData);
     } catch {
       this.submitError = this.t('cpAlert2');
+      this.showRegisterLink = true;
       return;
     }
 
@@ -106,6 +113,7 @@ export class CompleteProfile {
 
     if (!dateOfBirth) {
       this.submitError = this.t('cpAlert3');
+      this.showRegisterLink = true;
       return;
     }
 
@@ -120,13 +128,33 @@ export class CompleteProfile {
       activityLevel: Number(formValue.activityLevel),
       goal: Number(formValue.goal),
     };
+    const request = {
+      gender: profileData.gender,
+      heightCm: profileData.heightCm,
+      targetWeightKg: profileData.targetWeightKg,
+      activityLevel: profileData.activityLevel,
+      goal: profileData.goal,
+      currentWeightKg: profileData.currentWeightKg,
+    };
 
-    localStorage.setItem(
-      'healthyLifeProfile',
-      JSON.stringify(profileData)
-    );
-
-    this.router.navigate(['/dashboard']);
+    this.isSubmitting = true;
+    this.auth.updateProfile(request).subscribe({
+      next: () => {
+        localStorage.setItem('healthyLifeProfile', JSON.stringify(profileData));
+        this.isSubmitting = false;
+        this.router.navigate(['/dashboard']);
+      },
+      error: (error: unknown) => {
+        this.isSubmitting = false;
+        if (error instanceof AuthError && error.status === 0) {
+          this.submitError = this.t('authLoginOffline');
+        } else if (error instanceof AuthError && error.message) {
+          this.submitError = error.message;
+        } else {
+          this.submitError = this.t('fpMsgFailed');
+        }
+      },
+    });
   }
 
   /**

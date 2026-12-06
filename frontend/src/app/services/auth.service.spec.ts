@@ -5,7 +5,7 @@ import {
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
 
-import { AuthError, AuthService, AuthUser } from './auth.service';
+import { AuthError, AuthService, AuthUser, ProfileUpdateRequest } from './auth.service';
 import { environment } from '../../environments/environment';
 
 describe('AuthService', () => {
@@ -97,6 +97,50 @@ describe('AuthService', () => {
 
     expect(received).toEqual(session);
     expect(service.getToken()).toBe('jwt-token');
+  });
+
+  it('sends profile updates to PUT /api/Profile and unwraps success', () => {
+    const profile: ProfileUpdateRequest = {
+      gender: 1,
+      heightCm: 180,
+      targetWeightKg: 75,
+      activityLevel: 3,
+      goal: 2,
+      currentWeightKg: 80.5,
+    };
+    let completed = false;
+
+    service.updateProfile(profile).subscribe(() => (completed = true));
+
+    const request = httpMock.expectOne(`${apiBase}/api/Profile`);
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual(profile);
+    request.flush({ succeeded: true, message: 'ok', error: null, data: null });
+
+    expect(completed).toBe(true);
+  });
+
+  it('rejects a failed profile response envelope', () => {
+    let error: unknown;
+
+    service.updateProfile({
+      gender: 1,
+      heightCm: 180,
+      targetWeightKg: 75,
+      activityLevel: 3,
+      goal: 2,
+      currentWeightKg: 80,
+    }).subscribe({ error: (value: unknown) => (error = value) });
+
+    httpMock.expectOne(`${apiBase}/api/Profile`).flush({
+      succeeded: false,
+      message: 'generic',
+      error: ['profile rejected'],
+      data: null,
+    });
+
+    expect(error).toBeInstanceOf(AuthError);
+    expect((error as AuthError).message).toBe('profile rejected');
   });
 
   it('restores a saved session on startup', () => {

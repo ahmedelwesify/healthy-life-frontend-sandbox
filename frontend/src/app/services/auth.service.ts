@@ -56,6 +56,16 @@ export interface ResetPasswordRequest {
   confirmNewPassword: string;
 }
 
+/** PUT /api/Profile request body from the backend profile contract. */
+export interface ProfileUpdateRequest {
+  gender: number;
+  heightCm: number;
+  targetWeightKg: number;
+  activityLevel: number;
+  goal: number;
+  currentWeightKg: number;
+}
+
 /**
  * An auth call that did not succeed, carrying the backend's own message when it
  * sent one. The backend puts the real reason in `error[]` and keeps `message`
@@ -209,6 +219,25 @@ export class AuthService {
   /** POST /api/Auth/reset-password. Emits the backend's message. */
   resetPassword(request: ResetPasswordRequest): Observable<string> {
     return this.postEnvelope('reset-password', request).pipe(map((envelope) => envelope.message));
+  }
+
+  /**
+   * PUT /api/Profile with the current JWT supplied by the auth interceptor.
+   * Rejects both HTTP errors and a failed standard API envelope.
+   */
+  updateProfile(request: ProfileUpdateRequest): Observable<void> {
+    return this.http.put<unknown>(`${this.baseUrl}/api/Profile`, request).pipe(
+      map((response) => {
+        const envelope = asRecord(response);
+        const errors = errorList(envelope?.['error'] ?? envelope?.['Error']);
+        const succeeded = envelope?.['succeeded'] ?? envelope?.['Succeeded'];
+
+        if (succeeded === false) {
+          throw new AuthError(errors[0] ?? envelopeMessage(envelope), null, errors);
+        }
+      }),
+      catchError((error: unknown) => throwError(() => this.toAuthError(error))),
+    );
   }
 
   /** The email waiting for its registration code, kept for the verify page. */
