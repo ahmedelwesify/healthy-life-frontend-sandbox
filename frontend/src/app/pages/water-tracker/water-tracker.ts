@@ -15,6 +15,22 @@ interface WaterEntry {
 interface WaterDay {
   date: string;
   totalMl: number;
+  percentOfGoal?: number;
+}
+
+interface WeeklyWaterData {
+  days: WaterDay[];
+  averageMl?: number;
+  goalsReached?: number;
+  dailyGoalMl?: number;
+}
+
+interface TodayWaterData {
+  entries: WaterEntry[];
+  dailyGoalMl?: number;
+  consumedMl?: number;
+  remainingMl?: number;
+  percentCompleted?: number;
 }
 
 @Component({
@@ -71,6 +87,7 @@ export class WaterTracker implements OnInit, OnDestroy {
   // سجل اليوم والأسبوع
   todayEntries: WaterEntry[] = [];
   weeklyHistory: WaterDay[] = [];
+  private weeklySummary: Omit<WeeklyWaterData, 'days'> = {};
 
   // التذكيرات
   remindersEnabled = false;
@@ -131,6 +148,7 @@ export class WaterTracker implements OnInit, OnDestroy {
     this.isLoading = true;
     this.errorMessage = '';
     let pending = 2;
+    let todaySummaryMissingGoal = true;
     const finish = (): void => {
       pending -= 1;
       if (pending === 0) {
@@ -143,8 +161,21 @@ export class WaterTracker implements OnInit, OnDestroy {
     this.http.get<unknown>(`${this.apiBase}/api/Water/today`).subscribe({
       next: (response) => {
         try {
-          this.todayEntries = this.parseTodayEntries(response);
-          this.recalculateConsumed();
+          const today = this.parseTodayData(response);
+          this.todayEntries = today.entries;
+          if (today.dailyGoalMl !== undefined) {
+            this.dailyGoalMl = today.dailyGoalMl;
+            todaySummaryMissingGoal = false;
+          }
+          if (today.consumedMl !== undefined) {
+            this.consumedMl = today.consumedMl;
+          } else {
+            this.consumedMl = today.entries.reduce((sum, entry) => sum + entry.amountMl, 0);
+          }
+          this.remainingMl = today.remainingMl ?? Math.max(this.dailyGoalMl - this.consumedMl, 0);
+          this.progressPercentage = today.percentCompleted
+            ?? (this.dailyGoalMl > 0 ? Math.min(Math.round((this.consumedMl / this.dailyGoalMl) * 100), 100) : 0);
+
         } catch {
           this.errorMessage = this.appendError(this.errorMessage, this.t('waterApiReadError'));
         }
@@ -159,7 +190,16 @@ export class WaterTracker implements OnInit, OnDestroy {
     this.http.get<unknown>(`${this.apiBase}/api/Water/weekly`).subscribe({
       next: (response) => {
         try {
-          this.weeklyHistory = this.parseWeeklyHistory(response);
+          const weekly = this.parseWeeklyData(response);
+          this.weeklyHistory = weekly.days;
+          this.weeklySummary = {
+            averageMl: weekly.averageMl,
+            goalsReached: weekly.goalsReached,
+            dailyGoalMl: weekly.dailyGoalMl,
+          };
+          if (todaySummaryMissingGoal && weekly.dailyGoalMl !== undefined) {
+            this.dailyGoalMl = weekly.dailyGoalMl;
+          }
         } catch {
           this.errorMessage = this.appendError(this.errorMessage, this.t('waterApiReadError'));
         }
@@ -209,25 +249,52 @@ export class WaterTracker implements OnInit, OnDestroy {
     return undefined;
   }
 
-  private parseTodayEntries(value: unknown): WaterEntry[] {
-    const rows = this.findArray(value, ['entries', 'items', 'records', 'waterEntries', 'waterIntakes']);
+  private parseTodayData(value: unknown): TodayWaterData {
+    const payload = this.unwrapApiPayload(value);
+    const rows = this.findArray(payload, ['entries', 'items', 'records', 'waterEntries', 'waterIntakes']);
     if (!rows) throw new Error('Unrecognized water-today response');
 
-    return rows.map((row): WaterEntry => {
+    const entries = rows.map((row): WaterEntry => {
       if (!row || typeof row !== 'object') throw new Error('Invalid water entry');
       const record = row as Record<string, unknown>;
       const id = Number(this.field(record, 'id', 'waterId', 'waterEntryId', 'entryId'));
       const amountMl = Number(this.field(record, 'amountMl', 'amount', 'milliliters', 'waterAmountMl'));
-      const createdAt = this.field(record, 'createdAt', 'loggedAt', 'timestamp', 'date');
-      if (!Number.isInteger(id) || !Number.isFinite(amountMl) || amountMl <= 0 || typeof createdAt !== 'string') {
+      const rawTime = this.field(record, 'time', 'createdAt', 'loggedAt', 'timestamp', 'date');
+      if (!Number.isInteger(id) || !Number.isFinite(amountMl) || amountMl <= 0 || typeof rawTime !== 'string') {
         throw new Error('Invalid water entry shape');
       }
+
+      // The Water API returns local HH:mm values without a date. DatePipe needs
+      // a complete date-time, so anchor those values to the current local day.
+      const today = this.getTodayKey();
+      const createdAt = /^\d{2}:\d{2}$/.test(rawTime)
+        ? `${today}T${rawTime}:00`
+        : rawTime;
       return { id, amountMl, createdAt };
     });
+
+    const summary = payload && typeof payload === 'object' && !Array.isArray(payload)
+      ? payload as Record<string, unknown>
+      : null;
+    const numberField = (...names: string[]): number | undefined => {
+      const raw = summary ? this.field(summary, ...names) : undefined;
+      if (raw === undefined || raw === null || raw === '') return undefined;
+      const number = Number(raw);
+      return Number.isFinite(number) && number >= 0 ? number : undefined;
+    };
+
+    return {
+      entries,
+      dailyGoalMl: numberField('dailyGoalMl'),
+      consumedMl: numberField('consumedMl'),
+      remainingMl: numberField('remainingMl'),
+      percentCompleted: numberField('percentCompleted'),
+    };
   }
 
-  private parseWeeklyHistory(value: unknown): WaterDay[] {
-    const rows = this.findArray(value, ['days', 'items', 'records', 'history', 'weeklyHistory']);
+  private parseWeeklyData(value: unknown): WeeklyWaterData {
+    const payload = this.unwrapApiPayload(value);
+    const rows = this.findArray(payload, ['days', 'items', 'records', 'history', 'weeklyHistory']);
     if (!rows) throw new Error('Unrecognized water-weekly response');
     const days: WaterDay[] = rows.map((row): WaterDay => {
       if (!row || typeof row !== 'object') throw new Error('Invalid weekly water day');
@@ -249,9 +316,30 @@ export class WaterTracker implements OnInit, OnDestroy {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(totalMl)) {
         throw new Error('Invalid weekly water total');
       }
-      return { date, totalMl };
+      const rawPercent = this.field(record, 'percentOfGoal');
+      const percentOfGoal = rawPercent === undefined || rawPercent === null || rawPercent === ''
+        ? undefined
+        : Number(rawPercent);
+      if (percentOfGoal !== undefined && (!Number.isFinite(percentOfGoal) || percentOfGoal < 0)) {
+        throw new Error('Invalid weekly water percentage');
+      }
+      return { date, totalMl, percentOfGoal };
     });
-    return days.sort((a, b) => a.date.localeCompare(b.date));
+    const summary = payload && typeof payload === 'object' && !Array.isArray(payload)
+      ? payload as Record<string, unknown>
+      : null;
+    const readSummaryNumber = (name: string): number | undefined => {
+      const raw = summary ? this.field(summary, name) : undefined;
+      if (raw === undefined || raw === null || raw === '') return undefined;
+      const number = Number(raw);
+      return Number.isFinite(number) && number >= 0 ? number : undefined;
+    };
+    return {
+      days: days.sort((a, b) => a.date.localeCompare(b.date)),
+      averageMl: readSummaryNumber('averageMl'),
+      goalsReached: readSummaryNumber('goalsReached'),
+      dailyGoalMl: readSummaryNumber('dailyGoalMl'),
+    };
   }
 
   private appendError(current: string, next: string): string {
@@ -356,6 +444,7 @@ export class WaterTracker implements OnInit, OnDestroy {
   }
 
   get weeklyAverageMl(): number {
+    if (this.weeklySummary.averageMl !== undefined) return Math.round(this.weeklySummary.averageMl);
     if (this.weeklyHistory.length === 0) {
       return 0;
     }
@@ -369,12 +458,17 @@ export class WaterTracker implements OnInit, OnDestroy {
   }
 
   get daysGoalReached(): number {
+    if (this.weeklySummary.goalsReached !== undefined) return this.weeklySummary.goalsReached;
     return this.weeklyHistory.filter(
       (day) => this.dailyGoalMl > 0 && day.totalMl >= this.dailyGoalMl
     ).length;
   }
 
   getBarHeight(totalMl: number): number {
+    const matchingDay = this.weeklyHistory.find((day) => day.totalMl === totalMl);
+    if (matchingDay?.percentOfGoal !== undefined) {
+      return Math.min(matchingDay.percentOfGoal, 100);
+    }
     if (this.dailyGoalMl <= 0) {
       return 0;
     }

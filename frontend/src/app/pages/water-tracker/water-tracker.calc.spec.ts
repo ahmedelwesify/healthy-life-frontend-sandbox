@@ -57,6 +57,75 @@ describe('WaterTracker calculations and API integration', () => {
     expect(component.weeklyHistory.at(-1)?.totalMl).toBe(500);
   });
 
+  it('parses the backend today summary, HH:mm entry times, and weekly envelope', async () => {
+    const today = {
+      succeeded: true,
+      message: 'ok',
+      error: null,
+      data: {
+        entriesCount: 5,
+        dailyGoalMl: 3920,
+        consumedMl: 950,
+        remainingMl: 2970,
+        percentCompleted: 24.2,
+        entries: [
+          { id: 19, amountMl: 250, time: '16:31' },
+          { id: 18, amountMl: 150, time: '16:30' },
+          { id: 17, amountMl: 150, time: '16:20' },
+          { id: 16, amountMl: 150, time: '16:20' },
+          { id: 15, amountMl: 250, time: '16:19' },
+        ],
+      },
+    };
+    const weekly = {
+      succeeded: true,
+      message: 'ok',
+      error: null,
+      data: {
+        averageMl: 136,
+        goalsReached: 0,
+        dailyGoalMl: 3920,
+        days: [
+          { date: '2026-11-30', totalMl: 0, percentOfGoal: 0 },
+          { date: '2026-12-01', totalMl: 0, percentOfGoal: 0 },
+          { date: '2026-12-02', totalMl: 0, percentOfGoal: 0 },
+          { date: '2026-12-03', totalMl: 0, percentOfGoal: 0 },
+          { date: '2026-12-04', totalMl: 0, percentOfGoal: 0 },
+          { date: '2026-12-05', totalMl: 0, percentOfGoal: 0 },
+          { date: '2026-12-06', totalMl: 950, percentOfGoal: 24.2 },
+        ],
+      },
+    };
+    const component = await create(today, weekly);
+
+    expect(component.errorMessage).toBe('');
+    expect(component.todayEntries).toHaveLength(5);
+    expect(component.todayEntries[0]).toEqual({
+      id: 19,
+      amountMl: 250,
+      createdAt: `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}T16:31:00`,
+    });
+    expect(component.dailyGoalMl).toBe(3920);
+    expect(component.consumedMl).toBe(950);
+    expect(component.remainingMl).toBe(2970);
+    expect(component.progressPercentage).toBe(24.2);
+    expect(component.weeklyHistory).toHaveLength(7);
+    expect(component.weeklyHistory.at(-1)).toEqual({ date: '2026-12-06', totalMl: 950, percentOfGoal: 24.2 });
+    expect(component.getBarHeight(950)).toBe(24.2);
+    expect(component.weeklyAverageMl).toBe(136);
+    expect(component.daysGoalReached).toBe(0);
+  });
+
+  it('accepts a bare today data object and treats empty entries as a clean zero day', async () => {
+    const component = await create({ dailyGoalMl: 3920, consumedMl: 0, remainingMl: 3920, percentCompleted: 0, entries: [] }, []);
+    expect(component.errorMessage).toBe('');
+    expect(component.todayEntries).toEqual([]);
+    expect(component.consumedMl).toBe(0);
+    expect(component.dailyGoalMl).toBe(3920);
+    expect(component.remainingMl).toBe(3920);
+    expect(component.progressPercentage).toBe(0);
+  });
+
   it('rejects amounts outside 50-2000 ml or non-integers', async () => {
     const component = await create();
     component.addWater(49);
