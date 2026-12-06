@@ -1,6 +1,8 @@
-import { Component } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { HttpClient } from '@angular/common/http';
+import { environment } from '../../../environments/environment';
 import { TranslationService } from '../../services/translation.service';
 
 interface SleepRecord {
@@ -19,6 +21,34 @@ interface SleepDay {
   height: number;
 }
 
+interface SleepSummary {
+  averageSleepMinutes?: number;
+  dailySleepGoalMinutes?: number;
+  recordsCount?: number;
+  goalPercent?: number;
+  status?: string;
+}
+
+interface SleepWeekly {
+  averageMinutes?: number | null;
+  days: Array<{ date: string; durationMinutes: number | null }>;
+}
+
+// Assumption pending enum documentation: 1 = best quality, 4 = worst quality.
+// Keep the mapping in one place so it can be inverted if the backend defines it oppositely.
+const QUALITY_TO_API: Record<string, number> = {
+  Excellent: 1,
+  Good: 2,
+  Average: 3,
+  Poor: 4,
+};
+const API_TO_QUALITY: Record<number, string> = {
+  1: 'Excellent',
+  2: 'Good',
+  3: 'Average',
+  4: 'Poor',
+};
+
 @Component({
   selector: 'app-sleep',
   standalone: true,
@@ -26,11 +56,221 @@ interface SleepDay {
   templateUrl: './sleep.html',
   styleUrl: './sleep.css',
 })
-export class Sleep {
+export class Sleep implements OnInit {
   private readonly storageKey = 'healthy-life-sleep-records';
   private readonly validQualities = ['Excellent', 'Good', 'Average', 'Poor'];
+  private readonly apiBase = environment.apiBase.replace(/\/+$/, '');
+  private readonly cdr = inject(ChangeDetectorRef);
+  private serverSummary: SleepSummary = {};
+  private serverWeekly: SleepWeekly | null = null;
+  private readonly http: HttpClient;
 
-  constructor(public translationService: TranslationService) {}
+  constructor(public translationService: TranslationService, http: HttpClient) {
+    this.http = http;
+  }
+
+  ngOnInit(): void {
+    this.loadSleepData();
+  }
+
+  private loadSleepData(): void {
+    this.isLoading = true;
+    this.errorMessage = '';
+    let pending = 3;
+    const finish = (): void => {
+      pending -= 1;
+      if (pending === 0) {
+        this.isLoading = false;
+        this.cdr.markForCheck();
+      }
+    };
+
+    this.http.get<unknown>(`${this.apiBase}/api/Sleep`).subscribe({
+      next: response => {
+        try {
+          this.records = this.parseRecords(response);
+        } catch {
+          this.errorMessage = this.t('sleepApiReadError');
+        }
+        finish();
+      },
+      error: error => {
+        this.errorMessage = this.getApiErrorMessage(error);
+        finish();
+      },
+    });
+    this.http.get<unknown>(`${this.apiBase}/api/Sleep/summary`).subscribe({
+      next: response => {
+        try {
+          this.serverSummary = this.parseSummary(response);
+        } catch {
+          this.errorMessage = this.t('sleepApiReadError');
+        }
+        finish();
+      },
+      error: error => {
+        this.errorMessage = this.getApiErrorMessage(error);
+        finish();
+      },
+    });
+    this.http.get<unknown>(`${this.apiBase}/api/Sleep/weekly`).subscribe({
+      next: response => {
+        try {
+          this.serverWeekly = this.parseWeekly(response);
+        } catch {
+          this.errorMessage = this.t('sleepApiReadError');
+        }
+        finish();
+      },
+      error: error => {
+        this.errorMessage = this.getApiErrorMessage(error);
+        finish();
+      },
+    });
+  }
+
+  private unwrap(value: unknown): unknown {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    const envelope = value as Record<string, unknown>;
+    if (envelope['succeeded'] === false) throw new Error('API request failed');
+    return 'data' in envelope ? envelope['data'] : value;
+  }
+
+  private field(record: Record<string, unknown>, name: string): unknown {
+    const key = Object.keys(record).find(candidate => candidate.toLowerCase() === name.toLowerCase());
+    return key ? record[key] : undefined;
+  }
+
+  private parseRecords(value: unknown): SleepRecord[] {
+    const data = this.unwrap(value);
+    if (!Array.isArray(data)) throw new Error('Unrecognized sleep records response');
+    return data.map((item): SleepRecord => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('Invalid sleep record');
+      const row = item as Record<string, unknown>;
+      const id = Number(this.field(row, 'id'));
+      const rawDate = this.field(row, 'sleepDate');
+      const date = typeof rawDate === 'string' ? rawDate.slice(0, 10) : '';
+      const sleepTime = this.normalizeTime(this.field(row, 'bedtime'));
+      const wakeTime = this.normalizeTime(this.field(row, 'wakeTime'));
+      const rawQuality = Number(this.field(row, 'quality'));
+      const quality = typeof this.field(row, 'quality') === 'string'
+        ? this.field(row, 'quality') as string
+        : API_TO_QUALITY[rawQuality];
+      const durationValue = this.field(row, 'durationMinutes');
+      const duration = durationValue === undefined || durationValue === null
+        ? this.calculateDuration(sleepTime, wakeTime)
+        : Number(durationValue) / 60;
+      if (!Number.isFinite(id) || !this.isValidDate(date) || !sleepTime || !wakeTime ||
+          !Number.isFinite(duration) || duration <= 0 || duration > 24 || !this.validQualities.includes(quality)) {
+        throw new Error('Invalid sleep record shape');
+      }
+      return { id, date, sleepTime, wakeTime, duration, quality };
+    }).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  }
+
+  private normalizeTime(value: unknown): string {
+    if (typeof value !== 'string') return '';
+    const match = value.match(/^(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/);
+    if (!match) return '';
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    return hour <= 23 && minute <= 59
+      ? `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+      : '';
+  }
+
+  private parseSummary(value: unknown): SleepSummary {
+    const data = this.unwrap(value);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid summary');
+    const row = data as Record<string, unknown>;
+    const result: SleepSummary = {};
+    for (const key of ['averageSleepMinutes', 'dailySleepGoalMinutes', 'recordsCount', 'goalPercent'] as const) {
+      const raw = this.field(row, key);
+      if (raw !== null && raw !== undefined && Number.isFinite(Number(raw)) && Number(raw) >= 0) {
+        result[key] = Number(raw);
+      }
+    }
+    const status = this.field(row, 'status');
+    if (typeof status === 'string') result.status = status;
+    return result;
+  }
+
+  private parseWeekly(value: unknown): SleepWeekly {
+    const data = this.unwrap(value);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid weekly summary');
+    const row = data as Record<string, unknown>;
+    const days = this.field(row, 'days');
+    if (!Array.isArray(days)) throw new Error('Invalid weekly days');
+    return {
+      averageMinutes: this.field(row, 'averageMinutes') == null
+        ? null : Number(this.field(row, 'averageMinutes')),
+      days: days.map(item => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('Invalid day');
+        const day = item as Record<string, unknown>;
+        const date = this.field(day, 'date');
+        const rawMinutes = this.field(day, 'durationMinutes');
+        if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(date)) throw new Error('Invalid date');
+        const durationMinutes = rawMinutes == null ? null : Number(rawMinutes);
+        if (durationMinutes !== null && (!Number.isFinite(durationMinutes) || durationMinutes < 0)) throw new Error('Invalid duration');
+        return { date: date.slice(0, 10), durationMinutes };
+      }).sort((a, b) => a.date.localeCompare(b.date)),
+    };
+  }
+
+  private isApiFailure(value: unknown): boolean {
+    return !!value && typeof value === 'object' && !Array.isArray(value)
+      && (value as Record<string, unknown>)['succeeded'] === false;
+  }
+
+  private getApiErrorMessage(error: unknown): string {
+    const status = (error as { status?: number } | null)?.status;
+    return status === 401 || status === 403 ? this.t('sleepApiAuthError') : this.t('sleepApiError');
+  }
+
+  private saveToApi(id: number | null, body: { sleepDate: string; bedtime: string; wakeTime: string; quality: number }): void {
+    const request = id === null
+      ? this.http.post<unknown>(`${this.apiBase}/api/Sleep`, body)
+      : this.http.put<unknown>(`${this.apiBase}/api/Sleep/${id}`, body);
+    request.subscribe({
+      next: response => {
+        if (this.isApiFailure(response)) {
+          this.formError = this.t('sleepApiError');
+          this.cdr.markForCheck();
+          return;
+        }
+        this.formMessage = this.t(id === null ? 'sleepSaved' : 'sleepUpdated');
+        this.cancelEdit();
+        this.loadSleepData();
+      },
+      error: error => {
+        this.formError = this.getApiErrorMessage(error);
+        this.cdr.markForCheck();
+      },
+    });
+  }
+
+  private removeFromApi(id: number): void {
+    this.http.delete<unknown>(`${this.apiBase}/api/Sleep/${id}`).subscribe({
+      next: response => {
+        if (this.isApiFailure(response)) {
+          this.formError = this.t('sleepApiError');
+          this.cdr.markForCheck();
+          return;
+        }
+        this.formMessage = this.t('sleepDeleted');
+        this.loadSleepData();
+      },
+      error: error => {
+        this.formError = this.getApiErrorMessage(error);
+        this.cdr.markForCheck();
+      },
+    });
+  }
+
+  isLoading = true;
+  errorMessage = '';
+  formError = '';
+  formMessage = '';
 
   t(key: string): string {
     return this.translationService.translate(key);
@@ -38,6 +278,10 @@ export class Sleep {
 
   // Read the user's sleep goal from Profile; retain 8 hours as a fallback.
   get sleepGoal(): number {
+    const serverGoal = this.serverSummary.dailySleepGoalMinutes;
+    if (serverGoal !== undefined && Number.isFinite(serverGoal) && serverGoal > 0) {
+      return serverGoal / 60;
+    }
     try {
       const profileRaw = localStorage.getItem('healthyLifeProfile');
       const goalsRaw = localStorage.getItem('healthyLifeGoals');
@@ -63,8 +307,6 @@ export class Sleep {
   records: SleepRecord[] = this.loadRecords();
 
   editingId: number | null = null;
-  formError = '';
-  formMessage = '';
 
   getToday(): string {
     const now = new Date();
@@ -97,6 +339,10 @@ export class Sleep {
 
   // Overall average across all saved records.
   get averageDuration(): number {
+    const serverAverage = this.serverSummary.averageSleepMinutes;
+    if (serverAverage !== undefined && Number.isFinite(serverAverage) && serverAverage >= 0) {
+      return serverAverage / 60;
+    }
     if (!this.records.length) return 0;
 
     return this.records.reduce(
@@ -115,10 +361,14 @@ export class Sleep {
   }
 
   get totalRecords(): number {
-    return this.records.length;
+    return this.serverSummary.recordsCount ?? this.records.length;
   }
 
   get goalProgress(): number {
+    const serverPercent = this.serverSummary.goalPercent;
+    if (serverPercent !== undefined && Number.isFinite(serverPercent) && serverPercent >= 0) {
+      return Math.min(serverPercent, 100);
+    }
     if (this.sleepGoal <= 0) return 0;
     return Math.min(
       Math.max((this.averageDuration / this.sleepGoal) * 100, 0),
@@ -127,6 +377,9 @@ export class Sleep {
   }
 
   get goalStatus(): string {
+    const serverStatus = this.serverSummary.status;
+    if (serverStatus === 'NoData') return serverStatus;
+    if (serverStatus) return serverStatus;
     if (!this.records.length) return this.t('sleepStartTracking');
 
     // Use the personal Profile goal, with a one-hour tolerance.
@@ -142,6 +395,20 @@ export class Sleep {
   }
 
   get weeklyData(): SleepDay[] {
+    if (this.serverWeekly) {
+      const dayKeys = ['sleepDaySun','sleepDayMon','sleepDayTue','sleepDayWed','sleepDayThu','sleepDayFri','sleepDaySat'];
+      return this.serverWeekly.days.map(day => {
+        const date = day.date.slice(0, 10);
+        const parsed = new Date(`${date}T12:00:00`);
+        const hours = day.durationMinutes === null ? 0 : day.durationMinutes / 60;
+        return {
+          date,
+          label: this.t(dayKeys[parsed.getDay()]),
+          hours,
+          height: Math.min((hours / 10) * 100, 100),
+        };
+      });
+    }
     const days: SleepDay[] = [];
     const today = new Date();
     const dayKeys = [
@@ -180,6 +447,9 @@ export class Sleep {
   }
 
   get weeklyAverage(): number {
+    if (this.serverWeekly?.averageMinutes !== undefined && this.serverWeekly.averageMinutes !== null) {
+      return this.serverWeekly.averageMinutes / 60;
+    }
     const recordedDays = this.weeklyData.filter(day => day.hours > 0);
     if (!recordedDays.length) return 0;
 
@@ -230,50 +500,18 @@ export class Sleep {
       return;
     }
 
-    let nextRecords: SleepRecord[];
-
-    if (this.editingId !== null) {
-      nextRecords = this.records.map(record =>
-        record.id === this.editingId
-          ? {
-              ...record,
-              date: this.sleepDate,
-              sleepTime: this.sleepTime,
-              wakeTime: this.wakeTime,
-              duration,
-              quality: this.sleepQuality,
-            }
-          : record
-      );
-    } else {
-      const record: SleepRecord = {
-        id: Date.now(),
-        sleepTime: this.sleepTime,
-        wakeTime: this.wakeTime,
-        duration,
-        date: this.sleepDate,
-        quality: this.sleepQuality,
-      };
-
-      nextRecords = [...this.records, record];
-    }
-
-    nextRecords.sort((a, b) => {
-      const dateCompare = b.date.localeCompare(a.date);
-      return dateCompare !== 0 ? dateCompare : b.id - a.id;
-    });
-
-    // Update the UI only after LocalStorage confirms the save.
-    if (!this.persistRecords(nextRecords)) {
-      this.formError = this.t('sleepStorageError');
+    const recordId = this.editingId;
+    const apiQuality = QUALITY_TO_API[this.sleepQuality];
+    if (!apiQuality) {
+      this.formError = this.t('sleepErrorRequired');
       return;
     }
-
-    this.records = nextRecords;
-    this.formMessage = this.t(
-      this.editingId !== null ? 'sleepUpdated' : 'sleepSaved'
-    );
-    this.cancelEdit();
+    this.saveToApi(recordId, {
+      sleepDate: `${this.sleepDate}T00:00:00`,
+      bedtime: `${this.sleepTime}:00`,
+      wakeTime: `${this.wakeTime}:00`,
+      quality: apiQuality,
+    });
   }
 
   editRecord(record: SleepRecord): void {
@@ -298,22 +536,7 @@ export class Sleep {
   deleteRecord(id: number): void {
     if (!window.confirm(this.t('sleepConfirmDelete'))) return;
 
-    const nextRecords = this.records.filter(record => record.id !== id);
-
-    if (!this.persistRecords(nextRecords)) {
-      this.formError = this.t('sleepStorageError');
-      this.formMessage = '';
-      return;
-    }
-
-    this.records = nextRecords;
-
-    if (this.editingId === id) {
-      this.cancelEdit();
-    }
-
-    this.formError = '';
-    this.formMessage = this.t('sleepDeleted');
+    this.removeFromApi(id);
   }
 
   formatDuration(hours: number): string {
@@ -386,12 +609,4 @@ export class Sleep {
     }
   }
 
-  private persistRecords(records: SleepRecord[]): boolean {
-    try {
-      localStorage.setItem(this.storageKey, JSON.stringify(records));
-      return true;
-    } catch {
-      return false;
-    }
-  }
 }

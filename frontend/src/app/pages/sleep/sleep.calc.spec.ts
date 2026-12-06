@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslationService } from '../../services/translation.service';
@@ -5,9 +7,17 @@ import { Sleep } from './sleep';
 
 describe('Sleep calculations', () => {
   let translation: TranslationService;
+  let http: HttpTestingController;
 
-  function create(): Sleep {
-    return TestBed.createComponent(Sleep).componentInstance;
+  function create(load = true): Sleep {
+    const component = TestBed.createComponent(Sleep).componentInstance;
+    if (load) {
+      component.ngOnInit();
+      http.expectOne(request => request.url.endsWith('/api/Sleep')).flush({ succeeded: true, data: [] });
+      http.expectOne(request => request.url.endsWith('/api/Sleep/summary')).flush({ succeeded: true, data: { averageSleepMinutes: 0, dailySleepGoalMinutes: 480, recordsCount: 0, goalPercent: 0, status: 'NoData' } });
+      http.expectOne(request => request.url.endsWith('/api/Sleep/weekly')).flush({ succeeded: true, data: { averageMinutes: null, days: [] } });
+    }
+    return component;
   }
 
   function isoDaysAgo(days: number): string {
@@ -19,12 +29,18 @@ describe('Sleep calculations', () => {
   }
 
   beforeEach(() => {
+    TestBed.resetTestingModule();
     localStorage.clear();
-    TestBed.configureTestingModule({ imports: [Sleep] });
+    TestBed.configureTestingModule({
+      imports: [Sleep],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
     translation = TestBed.inject(TranslationService);
+    http = TestBed.inject(HttpTestingController);
   });
 
   afterEach(() => {
+    http.verify();
     vi.restoreAllMocks();
     localStorage.clear();
   });
@@ -50,40 +66,34 @@ describe('Sleep calculations', () => {
   });
 
   it('uses 8 hours as the default goal and reads the profile goal', () => {
-    expect(create().sleepGoal).toBe(8);
+    expect(create(false).sleepGoal).toBe(8);
 
     localStorage.setItem('healthyLifeGoals', JSON.stringify({ sleepGoal: 7 }));
-    expect(create().sleepGoal).toBe(7);
+    expect(create(false).sleepGoal).toBe(7);
   });
 
   it('falls back to 8 hours for a broken goal', () => {
     localStorage.setItem('healthyLifeGoals', JSON.stringify({ sleepGoal: -3 }));
 
-    expect(create().sleepGoal).toBe(8);
+    expect(create(false).sleepGoal).toBe(8);
   });
 
-  it('saves a record, updates the stats and stores it', () => {
+  it('posts the API DTO using the centralized quality enum mapping', () => {
     const component = create();
     component.sleepDate = isoDaysAgo(0);
     component.sleepTime = '23:00';
     component.wakeTime = '07:00';
+    component.sleepQuality = 'Good';
 
     component.saveSleep();
-
+    const request = http.expectOne(request => request.url.endsWith('/api/Sleep'));
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ sleepDate: `${isoDaysAgo(0)}T00:00:00`, bedtime: '23:00:00', wakeTime: '07:00:00', quality: 2 });
+    request.flush({ succeeded: true, data: null });
+    http.expectOne(request => request.url.endsWith('/api/Sleep')).flush({ succeeded: true, data: [] });
+    http.expectOne(request => request.url.endsWith('/api/Sleep/summary')).flush({ succeeded: true, data: { averageSleepMinutes: 0, dailySleepGoalMinutes: 480, recordsCount: 0, goalPercent: 0, status: 'NoData' } });
+    http.expectOne(request => request.url.endsWith('/api/Sleep/weekly')).flush({ succeeded: true, data: { averageMinutes: null, days: [] } });
     expect(component.formError).toBe('');
-    expect(component.totalRecords).toBe(1);
-    expect(component.averageDuration).toBe(8);
-    expect(component.goalProgress).toBe(100);
-    const stored = JSON.parse(localStorage.getItem('healthy-life-sleep-records') ?? '[]');
-    expect(stored.length).toBe(1);
-  });
-
-  it('restores saved records in a new component', () => {
-    const first = create();
-    first.sleepDate = isoDaysAgo(1);
-    first.saveSleep();
-
-    expect(create().totalRecords).toBe(1);
   });
 
   it('refuses a future date', () => {
@@ -93,19 +103,20 @@ describe('Sleep calculations', () => {
     component.saveSleep();
 
     expect(component.formError).toBe(translation.translate('sleepErrorFuture'));
+    http.expectNone(request => request.method === 'POST');
     expect(component.totalRecords).toBe(0);
   });
 
   it('refuses a second record for the same day', () => {
     const component = create();
+    component.records = [{ id: 9, date: isoDaysAgo(0), sleepTime: '23:00', wakeTime: '07:00', duration: 8, quality: 'Good' }];
     component.sleepDate = isoDaysAgo(0);
-    component.saveSleep();
-
     component.sleepTime = '22:00';
     component.saveSleep();
 
     expect(component.formError).toBe(translation.translate('sleepErrorDuplicate'));
-    expect(component.totalRecords).toBe(1);
+    http.expectNone(request => request.method === 'POST');
+    expect(component.totalRecords).toBe(0);
   });
 
   it('refuses a duration over 16 hours or zero', () => {
@@ -117,27 +128,70 @@ describe('Sleep calculations', () => {
     component.saveSleep();
 
     expect(component.formError).toBe(translation.translate('sleepErrorDuration'));
+    http.expectNone(request => request.method === 'POST');
   });
 
-  it('averages several days and deletes a record', () => {
-    const component = create();
-    let now = 2_000_000;
-    vi.spyOn(Date, 'now').mockImplementation(() => now++);
-    component.sleepDate = isoDaysAgo(0);
-    component.sleepTime = '23:00';
-    component.wakeTime = '05:00';
-    component.saveSleep();
-    component.sleepDate = isoDaysAgo(1);
-    component.sleepTime = '23:00';
-    component.wakeTime = '07:00';
-    component.saveSleep();
+  it('uses API summary and weekly fields, including an empty day list', () => {
+    const component = create(false);
+    component['serverSummary'] = { averageSleepMinutes: 0, dailySleepGoalMinutes: 480, recordsCount: 0, goalPercent: 0, status: 'NoData' };
+    component['serverWeekly'] = { averageMinutes: null, days: [
+      { date: '2026-11-30', durationMinutes: null },
+      { date: '2026-12-01', durationMinutes: null },
+      { date: '2026-12-02', durationMinutes: null },
+      { date: '2026-12-03', durationMinutes: null },
+      { date: '2026-12-04', durationMinutes: null },
+      { date: '2026-12-05', durationMinutes: null },
+      { date: '2026-12-06', durationMinutes: null },
+    ] };
+    expect(component.totalRecords).toBe(0);
+    expect(component.sleepGoal).toBe(8);
+    expect(component.goalStatus).toBe('NoData');
+    expect(component.weeklyData).toHaveLength(7);
+    expect(component.weeklyData.every(day => day.hours === 0)).toBe(true);
+  });
 
-    expect(component.averageDuration).toBe(7);
 
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    component.deleteRecord(component.records[0].id);
-
+  it('parses the supplied summary and weekly envelopes and accepts extra record fields', () => {
+    const component = create(false);
+    component.ngOnInit();
+    http.expectOne(request => request.url.endsWith('/api/Sleep')).flush({ succeeded: true, message: 'ok', error: null, data: [
+      { id: 6, sleepDate: '2026-12-05T00:00:00', bedtime: '23:00:00', wakeTime: '07:00:00', quality: 2, durationMinutes: 480, otherField: 'ignored' },
+    ] });
+    http.expectOne(request => request.url.endsWith('/api/Sleep/summary')).flush({ succeeded: true, message: 'ok', error: null, data: {
+      averageSleepMinutes: 480, dailySleepGoalMinutes: 480, recordsCount: 1, goalPercent: 100, status: 'WithinRange',
+    } });
+    http.expectOne(request => request.url.endsWith('/api/Sleep/weekly')).flush({ succeeded: true, message: 'ok', error: null, data: {
+      averageMinutes: 480, days: [
+        { date: '2026-11-30', durationMinutes: null },
+        { date: '2026-12-01', durationMinutes: null },
+        { date: '2026-12-02', durationMinutes: null },
+        { date: '2026-12-03', durationMinutes: null },
+        { date: '2026-12-04', durationMinutes: null },
+        { date: '2026-12-05', durationMinutes: 480 },
+        { date: '2026-12-06', durationMinutes: null },
+      ],
+    } });
+    expect(component.records[0]).toEqual({ id: 6, date: '2026-12-05', sleepTime: '23:00', wakeTime: '07:00', duration: 8, quality: 'Good' });
     expect(component.totalRecords).toBe(1);
+    expect(component.averageDuration).toBe(8);
+    expect(component.goalProgress).toBe(100);
+    expect(component.goalStatus).toBe('WithinRange');
+    expect(component.weeklyAverage).toBe(8);
+    expect(component.weeklyData).toHaveLength(7);
+    expect(component.weeklyData.find(day => day.date === '2026-12-05')?.hours).toBe(8);
+  });
+
+  it('deletes a record by API id', () => {
+    const component = create(false);
+    component.records = [{ id: 42, date: isoDaysAgo(1), sleepTime: '23:00', wakeTime: '07:00', duration: 8, quality: 'Good' }];
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    component.deleteRecord(42);
+    const request = http.expectOne(request => request.url.endsWith('/api/Sleep/42'));
+    expect(request.request.method).toBe('DELETE');
+    request.flush({ succeeded: true, data: null });
+    http.expectOne(request => request.url.endsWith('/api/Sleep')).flush({ succeeded: true, data: [] });
+    http.expectOne(request => request.url.endsWith('/api/Sleep/summary')).flush({ succeeded: true, data: { averageSleepMinutes: 0, dailySleepGoalMinutes: 480, recordsCount: 0, goalPercent: 0, status: 'NoData' } });
+    http.expectOne(request => request.url.endsWith('/api/Sleep/weekly')).flush({ succeeded: true, data: { averageMinutes: null, days: [] } });
   });
 
   it('ignores invalid saved records', () => {
@@ -146,6 +200,6 @@ describe('Sleep calculations', () => {
       JSON.stringify([{ id: 1, date: 'x', sleepTime: '23:00', wakeTime: '07:00', duration: 8, quality: 'Good' }]),
     );
 
-    expect(create().totalRecords).toBe(0);
+    expect(create(false).totalRecords).toBe(0);
   });
 });

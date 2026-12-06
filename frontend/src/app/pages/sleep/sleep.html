@@ -8,6 +8,10 @@
       </div>
     </header>
 
+    <div *ngIf="errorMessage" class="message error-message" role="alert">{{ errorMessage }}</div>
+    <div *ngIf="isLoading" class="loading-card">{{ t('sleepLoading') }}</div>
+
+    <ng-container *ngIf="!isLoading">
     <section class="summary-grid">
       <article class="summary-card">
         <div class="summary-icon">😴</div>
@@ -193,6 +197,7 @@
       </div>
     </section>
 
+    </ng-container>
     <footer class="page-footer">{{ t('sleepFooter') }}</footer>
   </div>
 </div>
