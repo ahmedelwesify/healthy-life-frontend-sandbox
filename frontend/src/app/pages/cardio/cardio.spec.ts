@@ -123,12 +123,30 @@ describe('Cardio', () => {
     expect(component['estimateCalories']('Moderate', 30)).toBe(210);
     expect(component['estimateCalories']('Low Impact', 30, 3.8, 'Treadmill Walking')).toBe(286);
     expect(component['estimateCalories']('Moderate', 30, 3.8, 'Outdoor Walking')).toBe(294);
-    expect(component['estimateCalories']('High Intensity', 30, 3.8, 'Treadmill Running')).toBe(357);
+    expect(component['estimateCalories']('High Intensity', 30, 3.8, 'Treadmill Running')).toBe(286);
     expect(component['estimateCalories']('Low Impact', 30, 3.8, 'Treadmill Walking')).toBe(Math.round(0.0175 * 6.8 * 80 * 30));
     localStorage.setItem('healthyLifeProfile', JSON.stringify({ currentWeightKg: 110 }));
     expect(component['estimateCalories']('Low Impact', 30, 3.8, 'Treadmill Walking')).toBe(393);
     expect(component.translation.translate('cardioCaloriesNotTracked')).not.toBe('cardioCaloriesNotTracked');
     expect(component.translation.translate('cardioCaloriesEstimate')).not.toBe('cardioCaloriesEstimate');
+  });
+
+  it('uses separate non-walking MET values and pace bands only for walking/running', () => {
+    localStorage.setItem('healthyLifeProfile', JSON.stringify({ currentWeightKg: 110 }));
+    expect(component['estimateCalories']('Low Impact', 30, 5.7, 'Treadmill Walking')).toBe(635);
+    expect(component['estimateCalories']('Moderate', 30, 3, 'Swimming')).toBe(335);
+    expect(component['estimateCalories']('Low Impact', 30, 3, 'Treadmill Walking')).toBe(277);
+    expect(component['estimateCalories']('Moderate', 30, 3, 'Stationary Cycling')).toBe(462);
+    expect(component['estimateCalories']('Moderate', 30, 3, 'Rowing Machine')).toBe(404);
+    expect(component['estimateCalories']('Moderate', 30, 3, 'Elliptical Machine')).toBe(289);
+    expect(component['estimateCalories']('Moderate', 30, 3, 'Mystery Session')).toBe(289);
+  });
+
+  it('renders no repeated local-only labels under local-only metrics and in history', () => {
+    const html = fixture.nativeElement.textContent as string;
+    expect(html).not.toContain(component.translation.translate('cardioLocalOnly'));
+    expect(html).not.toContain(component.translation.translate('cardioCaloriesEstimate'));
+    expect(html).not.toContain(component.translation.translate('cardioCaloriesNotTracked'));
   });
 
   it('shows a clear message when the API rejects a duration with HTTP 400', () => {

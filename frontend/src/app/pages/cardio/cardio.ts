@@ -210,7 +210,7 @@ private loadActivities(): void {
         return {
           ...activity,
           intensity,
-          calories: activity.calories ?? this.estimateCalories(intensity, activity.duration, activity.distance, activity.exerciseName),
+          calories: this.estimateCalories(intensity, activity.duration, activity.distance, activity.exerciseName),
         };
       })
       .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
@@ -362,20 +362,36 @@ private estimateCalories(type: CardioExercise['type'], durationMinutes: number, 
   if (weightKg === null) return null;
   let met: number;
   const normalizedExerciseName = exerciseName.toLowerCase();
-  const isTreadmillWalk = normalizedExerciseName === 'treadmill walking';
-  const isLevelOutdoorWalk = normalizedExerciseName === 'outdoor walking';
-  if (distanceKm !== null && distanceKm > 0 && durationMinutes > 0 && (isTreadmillWalk || isLevelOutdoorWalk)) {
+  const isWalkingOrRunning = /walk|run|jog|sprint/.test(normalizedExerciseName);
+  const isTreadmill = normalizedExerciseName.includes('treadmill');
+  if (isWalkingOrRunning && distanceKm !== null && distanceKm > 0 && durationMinutes > 0) {
     const speedKmh = Math.round((distanceKm / (durationMinutes / 60)) * 10) / 10;
-    const walkingBands = isTreadmillWalk ? TREADMILL_WALKING_MET_BANDS : LEVEL_WALKING_MET_BANDS;
+    const walkingBands = isTreadmill ? TREADMILL_WALKING_MET_BANDS : LEVEL_WALKING_MET_BANDS;
     met = walkingBands.find(band => speedKmh >= band.minSpeedKmh && speedKmh <= band.maxSpeedKmh)?.met
       ?? walkingBands[walkingBands.length - 1].met;
   } else {
-    const metByIntensity: Record<CardioExercise['type'], number> = {
-      'Low Impact': 3.5,
-      Moderate: 5,
-      'High Intensity': 8.5,
-    };
-    met = metByIntensity[type];
+    const lowerImpact = type === 'Low Impact';
+    const highIntensity = type === 'High Intensity';
+    if (normalizedExerciseName.includes('swim')) {
+      met = highIntensity ? 8.0 : 5.8;
+    } else if (normalizedExerciseName.includes('cycl')) {
+      met = highIntensity ? 10.0 : lowerImpact ? 4.0 : 8.0;
+    } else if (normalizedExerciseName.includes('row')) {
+      met = highIntensity ? 8.5 : lowerImpact ? 4.8 : 7.0;
+    } else if (normalizedExerciseName.includes('elliptical')) {
+      met = 5.0;
+    } else if (/weight|resistance|strength|lifting/.test(normalizedExerciseName)) {
+      met = lowerImpact ? 3.5 : 5.0;
+    } else if (isWalkingOrRunning) {
+      const metByIntensity: Record<CardioExercise['type'], number> = {
+        'Low Impact': 3.5,
+        Moderate: 5.0,
+        'High Intensity': 8.5,
+      };
+      met = metByIntensity[type];
+    } else {
+      met = 5.0;
+    }
   }
   return Math.round(0.0175 * met * weightKg * durationMinutes);
 }
