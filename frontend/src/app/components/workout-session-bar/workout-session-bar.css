@@ -1,0 +1,296 @@
+:host {
+  display: block;
+  margin-top: 22px;
+}
+
+.session-shell {
+  --session-primary: var(--primary, #353e64);
+  --session-primary-dark: var(--primary-dark, #262e4f);
+  --session-soft: var(--primary-light, #ebedf2);
+  --session-border: var(--border, #eaebee);
+  --session-text: var(--text, #252730);
+  --session-muted: var(--muted, #87898f);
+
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--session-border);
+  border-radius: 16px;
+  background: #f8f9fb;
+  color: var(--session-text);
+}
+
+.session-shell-active {
+  border-color: #d6dbe9;
+  background: linear-gradient(180deg, #eef1f8, #f7f8fb);
+}
+
+.session-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.session-text {
+  min-width: 0;
+}
+
+.session-eyebrow {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--session-muted);
+}
+
+.session-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--session-text);
+}
+
+.session-meta {
+  margin: 5px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--session-muted);
+}
+
+.session-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.session-button {
+  padding: 11px 22px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.session-button:active {
+  transform: translateY(1px);
+}
+
+.session-start,
+.session-finish {
+  background: var(--session-primary);
+  color: #ffffff;
+}
+
+.session-start:hover,
+.session-finish:hover {
+  background: var(--session-primary-dark);
+}
+
+.session-ghost {
+  border-color: var(--session-border);
+  background: transparent;
+  color: var(--session-primary-dark);
+}
+
+.session-ghost:hover {
+  background: var(--session-soft);
+}
+
+.session-danger {
+  background: #a33a3a;
+  color: #ffffff;
+}
+
+.session-danger:hover {
+  background: #8c2f2f;
+}
+
+.session-track {
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #e2e5ee;
+}
+
+.session-track-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #353e64, #6e7ca7);
+  transition: width 0.25s ease;
+}
+
+.session-saved {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #2f6b4f;
+}
+
+.session-saved-mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #e3f1e9;
+  color: #2f6b4f;
+  font-size: 12px;
+}
+
+.session-confirm {
+  display: grid;
+  gap: 14px;
+  padding: 15px 16px;
+  border: 1px solid #f0d3a3;
+  border-radius: 13px;
+  background: #fff8ec;
+}
+
+.session-confirm-text {
+  display: grid;
+  gap: 4px;
+}
+
+.session-confirm-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #8a5a12;
+}
+
+.session-confirm-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  color: #6f4d13;
+}
+
+.session-confirm-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f3e0bd;
+  font-size: 12px;
+  font-weight: 800;
+  color: #7a4f0f;
+}
+
+.session-confirm-hint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #8a6b3a;
+}
+
+:host-context(html[data-theme='dark']) .session-shell {
+  background: #1f2024;
+  border-color: #33353a;
+  color: #e7e9ec;
+}
+
+:host-context(html[data-theme='dark']) .session-shell-active {
+  border-color: #3b4152;
+  background: linear-gradient(180deg, #23262f, #1f2024);
+}
+
+:host-context(html[data-theme='dark']) .session-title {
+  color: #e7e9ec;
+}
+
+:host-context(html[data-theme='dark']) .session-meta,
+:host-context(html[data-theme='dark']) .session-eyebrow {
+  color: #a4a7ad;
+}
+
+:host-context(html[data-theme='dark']) .session-track {
+  background: #2c2e34;
+}
+
+:host-context(html[data-theme='dark']) .session-start,
+:host-context(html[data-theme='dark']) .session-finish {
+  background: #9eaacd;
+  color: #151618;
+}
+
+:host-context(html[data-theme='dark']) .session-start:hover,
+:host-context(html[data-theme='dark']) .session-finish:hover {
+  background: #b3bedd;
+}
+
+:host-context(html[data-theme='dark']) .session-ghost {
+  border-color: #3d3f45;
+  color: #cfd6e6;
+}
+
+:host-context(html[data-theme='dark']) .session-ghost:hover {
+  background: #2a2c33;
+}
+
+:host-context(html[data-theme='dark']) .session-confirm {
+  border-color: #4a3d24;
+  background: #2a2418;
+}
+
+:host-context(html[data-theme='dark']) .session-confirm-title {
+  color: #f0d9b0;
+}
+
+:host-context(html[data-theme='dark']) .session-confirm-line {
+  color: #dcc79c;
+}
+
+:host-context(html[data-theme='dark']) .session-confirm-count {
+  background: #3c3220;
+  color: #f0d9b0;
+}
+
+:host-context(html[data-theme='dark']) .session-confirm-hint {
+  color: #bda88a;
+}
+
+:host-context(html[data-theme='dark']) .session-saved {
+  color: #8fd0ab;
+}
+
+:host-context(html[data-theme='dark']) .session-saved-mark {
+  background: #24382c;
+  color: #8fd0ab;
+}
+
+@media (max-width: 720px) {
+  .session-shell {
+    padding: 15px 14px;
+  }
+
+  .session-main {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .session-actions {
+    width: 100%;
+  }
+
+  .session-button {
+    flex: 1 1 auto;
+    text-align: center;
+  }
+}

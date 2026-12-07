@@ -62,6 +62,25 @@
     </div>
   </section>
 
+  <!-- TODAY'S TRAINING -->
+  <section
+    class="workout-today"
+    [class.workout-today-done]="workoutTrainedToday"
+    [class.workout-today-live]="workoutInProgress">
+
+    <div class="workout-today-icon" aria-hidden="true">🏋️</div>
+
+    <div class="workout-today-body">
+      <p class="eyebrow workout-today-eyebrow">{{ t('dashTrainingTitle') }}</p>
+      <h3>{{ workoutHeadline }}</h3>
+      <p class="workout-today-meta">{{ workoutMetaLine }}</p>
+    </div>
+
+    <a class="workout-today-link" [routerLink]="workoutRoute">
+      {{ workoutTrainedToday || workoutInProgress ? t('dashTrainingOpen') : t('dashTrainingOpenAll') }}
+    </a>
+  </section>
+
   <!-- STATISTICS -->
   <section class="dashboard-section">
     <div class="section-header">

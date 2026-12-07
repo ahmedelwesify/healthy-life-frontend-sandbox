@@ -2,6 +2,7 @@ import { Component, inject } from '@angular/core';
 import { UpperCasePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { TranslationService } from '../../services/translation.service';
+import { WorkoutSessionBar } from '../../components/workout-session-bar/workout-session-bar';
 
 interface Exercise {
   name: string;
@@ -26,7 +27,7 @@ type SavedWorkoutProgress = Partial<Record<DayKey, boolean[]>>;
 @Component({
   selector: 'app-upper-lower',
   standalone: true,
-  imports: [RouterLink, UpperCasePipe],
+  imports: [RouterLink, UpperCasePipe, WorkoutSessionBar],
   templateUrl: './upper-lower.html',
   styleUrl: './upper-lower.css',
 })
@@ -167,6 +168,10 @@ export class UpperLower {
     return this.selectedDay === 'monday'
       || this.selectedDay === 'thursday'
       || this.selectedDay === 'friday';
+  }
+
+  get selectedWorkoutTitleKey(): string {
+    return this.selectedDay ? this.dayTitleKeys[this.selectedDay] ?? '' : '';
   }
 
   get completedCount(): number {

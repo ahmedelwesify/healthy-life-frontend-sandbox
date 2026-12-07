@@ -186,6 +186,14 @@
               </article>
             }
           </div>
+
+          <!-- Workout Session -->
+          <app-workout-session-bar
+            split="upper-lower"
+            [day]="selectedDay"
+            [dayTitleKey]="selectedWorkoutTitleKey"
+            [exercises]="selectedExercises">
+          </app-workout-session-bar>
         } @else {
           <div class="empty-workout">
             <span class="empty-icon">🛌</span>

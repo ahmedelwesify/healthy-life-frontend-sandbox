@@ -1,6 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslationService } from '../../services/translation.service';
+import { WorkoutSessionBar } from '../../components/workout-session-bar/workout-session-bar';
 
 interface Exercise {
   name: string;
@@ -25,7 +26,7 @@ type SavedWorkoutProgress = Partial<Record<DayKey, boolean[]>>;
 @Component({
   selector: 'app-push-pull-legs',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, WorkoutSessionBar],
   templateUrl: './push-pull-legs.html',
   styleUrl: './push-pull-legs.css',
 })
@@ -218,6 +219,10 @@ export class PushPullLegs {
 
   get isRestDay(): boolean {
     return this.selectedDay === 'tuesday' || this.selectedDay === 'friday';
+  }
+
+  get selectedWorkoutTitleKey(): string {
+    return this.dayTitleKeys[this.selectedDay] ?? '';
   }
 
   get completedCount(): number {

@@ -1,6 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslationService } from '../../services/translation.service';
+import { WorkoutSessionBar } from '../../components/workout-session-bar/workout-session-bar';
 
 interface Exercise {
   name: string;
@@ -41,7 +42,7 @@ function createExercises(items: ExerciseData[]): Exercise[] {
 @Component({
   selector: 'app-bro-split',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, WorkoutSessionBar],
   templateUrl: './bro-split.html',
   styleUrl: './bro-split.css',
 })
@@ -214,6 +215,10 @@ export class BroSplit {
     };
     const key = translations[muscle];
     return key ? this.translation.translate(key) : muscle;
+  }
+
+  get selectedWorkoutTitleKey(): string {
+    return this.workoutTitleKeys[this.selectedDay] ?? '';
   }
 
   get completedCount(): number {

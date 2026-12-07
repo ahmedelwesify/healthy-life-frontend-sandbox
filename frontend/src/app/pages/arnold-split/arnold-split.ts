@@ -1,6 +1,7 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslationService } from '../../services/translation.service';
+import { WorkoutSessionBar } from '../../components/workout-session-bar/workout-session-bar';
 
 interface Exercise {
   name: string;
@@ -14,7 +15,7 @@ interface Exercise {
 @Component({
   selector: 'app-arnold-split',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, WorkoutSessionBar],
   templateUrl: './arnold-split.html',
   styleUrl: './arnold-split.css',
 })
@@ -444,6 +445,10 @@ export class ArnoldSplit implements OnInit {
       this.selectedDay === 'tuesday' ||
       this.selectedDay === 'friday'
     );
+  }
+
+  get selectedWorkoutTitleKey(): string {
+    return this.workoutTitleKeys[this.selectedDay] ?? '';
   }
 
   get completedCount(): number {
