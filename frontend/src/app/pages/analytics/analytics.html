@@ -1,0 +1,521 @@
+<div class="analytics-page">
+
+  <!-- TOP BAR -->
+  <header class="analytics-topbar">
+    <div class="topbar-title">
+      <span class="topbar-eyebrow">HEALTHY LIFE</span>
+      <h1>{{ t('anaTitle') }}</h1>
+      <p class="topbar-sub">{{ t('anaSubtitle') }}</p>
+    </div>
+
+    <div class="range-switch" role="group" [attr.aria-label]="t('anaRangeLabel')">
+      @for (option of rangeOptions; track option.days) {
+        <button
+          type="button"
+          class="range-option"
+          [class.active]="rangeDays === option.days"
+          [attr.aria-pressed]="rangeDays === option.days"
+          (click)="setRange(option.days)"
+        >
+          {{ t(option.key) }}
+        </button>
+      }
+    </div>
+  </header>
+
+  <!-- KPI ROW -->
+  <section class="analytics-section">
+    <div class="kpi-grid">
+
+      <article class="kpi-card kpi-calories">
+        <div class="kpi-top">
+          <span class="kpi-icon" aria-hidden="true">🔥</span>
+          <span class="kpi-label">{{ t('anaAvgCalories') }}</span>
+        </div>
+
+        <div class="kpi-value">
+          <strong>{{ summary.avgCalories }}</strong>
+          <span>{{ t('unitKcal') }}</span>
+        </div>
+
+        <div class="kpi-foot">
+          @if (calorieChangePct !== null) {
+            <span
+              class="kpi-delta"
+              dir="ltr"
+              [class.up]="calorieChangePct > 0"
+              [class.down]="calorieChangePct < 0"
+            >{{ formatPercent(calorieChangePct) }}</span>
+          }
+          <span class="kpi-caption">
+            <span dir="ltr">{{ summary.daysWithMeals }}/{{ summary.days }}</span> {{ t('anaDaysLogged') }}
+          </span>
+        </div>
+      </article>
+
+      <article class="kpi-card kpi-water">
+        <div class="kpi-top">
+          <span class="kpi-icon" aria-hidden="true">💧</span>
+          <span class="kpi-label">{{ t('anaAvgWater') }}</span>
+        </div>
+
+        <div class="kpi-value">
+          <strong>{{ (summary.waterAvgMl / 1000).toFixed(1) }}</strong>
+          <span>{{ t('unitLiters') }}</span>
+        </div>
+
+        <div class="kpi-foot">
+          @if (waterChangePct !== null) {
+            <span
+              class="kpi-delta"
+              dir="ltr"
+              [class.up]="waterChangePct > 0"
+              [class.down]="waterChangePct < 0"
+            >{{ formatPercent(waterChangePct) }}</span>
+          }
+          <span class="kpi-caption">
+            {{ summary.waterGoalPct }}% {{ t('anaGoalDays') }}
+          </span>
+        </div>
+      </article>
+
+      <article class="kpi-card kpi-sleep">
+        <div class="kpi-top">
+          <span class="kpi-icon" aria-hidden="true">🌙</span>
+          <span class="kpi-label">{{ t('anaAvgSleep') }}</span>
+        </div>
+
+        <div class="kpi-value">
+          <strong>{{ formatHours(summary.sleepAvgHours) }}</strong>
+          <span>{{ t('unitHours') }}</span>
+        </div>
+
+        <div class="kpi-foot">
+          @if (sleepChangePct !== null) {
+            <span
+              class="kpi-delta"
+              dir="ltr"
+              [class.up]="sleepChangePct > 0"
+              [class.down]="sleepChangePct < 0"
+            >{{ formatPercent(sleepChangePct) }}</span>
+          }
+          <span class="kpi-caption">
+            <span dir="ltr">{{ summary.sleepNights }}/{{ summary.days }}</span> {{ t('anaNightsLogged') }}
+          </span>
+        </div>
+      </article>
+
+      <article class="kpi-card kpi-weight">
+        <div class="kpi-top">
+          <span class="kpi-icon" aria-hidden="true">⚖️</span>
+          <span class="kpi-label">{{ t('anaWeight') }}</span>
+        </div>
+
+        <div class="kpi-value">
+          <strong>{{ currentWeightKg !== null ? currentWeightKg.toFixed(1) : '—' }}</strong>
+          <span>{{ t('unitKg') }}</span>
+        </div>
+
+        <div class="kpi-foot">
+          @if (weightChangeKg !== null) {
+            <span
+              class="kpi-delta"
+              dir="ltr"
+              [class.up]="weightChangeKg > 0"
+              [class.down]="weightChangeKg < 0"
+            >{{ weightChangeKg > 0 ? '+' : '' }}{{ weightChangeKg }} {{ t('unitKg') }}</span>
+          }
+          <span class="kpi-caption">
+            {{ weightChangeKg !== null ? t('anaSinceStart') : t('anaWeightNeedsMore') }}
+          </span>
+        </div>
+      </article>
+
+    </div>
+  </section>
+
+  <!-- DAILY CALORIES -->
+  <section class="analytics-section">
+    <article class="analytics-panel calories-panel">
+
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow section-eyebrow">{{ t('anaNutritionEyebrow') }}</p>
+          <h2>{{ t('anaCaloriesChart') }}</h2>
+          <p class="section-description">{{ t('anaCaloriesChartSub') }}</p>
+        </div>
+
+        <div class="panel-metrics">
+          <div class="panel-metric">
+            <span>{{ t('anaHighestDay') }}</span>
+            <strong>{{ summary.highestCalories }}</strong>
+          </div>
+          <div class="panel-metric">
+            <span>{{ t('anaAverage') }}</span>
+            <strong>{{ summary.avgCalories }}</strong>
+          </div>
+        </div>
+      </div>
+
+      @if (summary.daysWithMeals === 0) {
+        <div class="empty-state">
+          <span class="empty-state-icon" aria-hidden="true">🥗</span>
+          <div class="empty-state-copy">
+            <strong>{{ t('anaNoCalories') }}</strong>
+            <p>{{ t('anaNoCaloriesSub') }}</p>
+          </div>
+          <a class="empty-state-link" routerLink="/nutrition">{{ t('anaLogMeal') }}</a>
+        </div>
+      } @else {
+        <svg
+          class="line-chart"
+          [class.compact]="rangeDays > 7"
+          [class.narrow]="isCompact"
+          [attr.viewBox]="'0 0 ' + chart.width + ' ' + chart.height"
+          role="img"
+          [attr.aria-label]="t('anaCaloriesChart')"
+        >
+          @for (line of calorieGrid; track $index) {
+            <line
+              class="grid-line"
+              [attr.x1]="chart.left"
+              [attr.x2]="chart.width - chart.right"
+              [attr.y1]="line.y"
+              [attr.y2]="line.y"
+            ></line>
+            <text
+              class="axis-text"
+              [attr.x]="chart.left - 10"
+              [attr.y]="line.y + 4"
+              text-anchor="end"
+            >{{ line.label }}</text>
+          }
+
+          @if (calorieGoalY !== null) {
+            <line
+              class="goal-line"
+              [attr.x1]="chart.left"
+              [attr.x2]="chart.width - chart.right"
+              [attr.y1]="calorieGoalY"
+              [attr.y2]="calorieGoalY"
+            ></line>
+          }
+
+          @for (segment of calorieSegments; track $index) {
+            @if (segment.area) {
+              <path class="series-area" [attr.d]="segment.area"></path>
+            }
+            <path class="series-line" [attr.d]="segment.line"></path>
+          }
+
+          @for (dot of calorieDots; track $index) {
+            <circle class="series-dot" [attr.cx]="dot.x" [attr.cy]="dot.y" r="3.4"></circle>
+          }
+
+          @for (tick of calorieAxisLabels; track $index) {
+            @if (tick.show) {
+              <text
+                class="axis-text axis-text-x"
+                [attr.x]="tick.x"
+                [attr.y]="chart.height - 10"
+                text-anchor="middle"
+              >{{ tick.label }}</text>
+            }
+          }
+        </svg>
+
+        <div class="chart-legend">
+          <span class="legend-dot calories-legend"></span>
+          <span>{{ t('anaDailyCalories') }}</span>
+          @if (calorieGoalY !== null) {
+            <span class="legend-dash"></span>
+            <span>{{ t('anaCalorieGoal') }}</span>
+          }
+          <span class="legend-note">{{ t('anaGapNote') }}</span>
+        </div>
+      }
+
+    </article>
+  </section>
+
+  <!-- WATER + WEIGHT -->
+  <section class="analytics-section">
+    <div class="analytics-row">
+
+      <article class="analytics-panel water-panel">
+        <div class="panel-header">
+          <div>
+            <p class="eyebrow section-eyebrow">{{ t('anaHydrationEyebrow') }}</p>
+            <h2>{{ t('anaWaterChart') }}</h2>
+            <p class="section-description">{{ t('anaWaterChartSub') }}</p>
+          </div>
+
+          <div class="panel-metrics">
+            <div class="panel-metric">
+              <span>{{ t('anaGoalDaysShort') }}</span>
+              <strong dir="ltr">{{ summary.waterGoalDays }}/{{ summary.days }}</strong>
+            </div>
+          </div>
+        </div>
+
+        @if (summary.waterAvgMl === 0) {
+          <div class="empty-state">
+            <span class="empty-state-icon" aria-hidden="true">💧</span>
+            <div class="empty-state-copy">
+              <strong>{{ t('anaNoWater') }}</strong>
+              <p>{{ t('anaNoWaterSub') }}</p>
+            </div>
+            <a class="empty-state-link" routerLink="/water-tracker">{{ t('anaLogWater') }}</a>
+          </div>
+        } @else {
+          <div class="water-chart" [class.dense]="rangeDays > 7">
+            <div class="water-plot">
+              <div class="water-goal-line" [style.bottom.%]="waterGoalBottom"></div>
+
+              <div
+                class="water-bars"
+                [style.grid-template-columns]="'repeat(' + days.length + ', minmax(0, 1fr))'"
+              >
+                @for (day of days; track day.date) {
+                  <div class="water-column">
+                    <div
+                      class="water-bar"
+                      [class.empty]="day.waterMl === 0"
+                      [class.met]="day.waterMl >= summary.waterGoalMl"
+                      [style.height.%]="waterBarHeight(day)"
+                      [attr.title]="day.date + ' — ' + (day.waterMl / 1000).toFixed(2) + ' L'"
+                    ></div>
+                  </div>
+                }
+              </div>
+            </div>
+
+            <div
+              class="water-axis"
+              [style.grid-template-columns]="'repeat(' + days.length + ', minmax(0, 1fr))'"
+            >
+              @for (tick of waterAxisLabels; track $index) {
+                <span class="axis-text axis-text-x">{{ tick.show ? tick.label : '' }}</span>
+              }
+            </div>
+          </div>
+
+          <div class="chart-legend">
+            <span class="legend-dot water-legend"></span>
+            <span>{{ t('anaDailyWater') }}</span>
+            <span class="legend-dash"></span>
+            <span>{{ t('anaWaterGoalLegend') }} {{ (summary.waterGoalMl / 1000).toFixed(1) }} {{ t('anaLitersShort') }}</span>
+          </div>
+        }
+      </article>
+
+      <article class="analytics-panel weight-panel">
+        <div class="panel-header">
+          <div>
+            <p class="eyebrow section-eyebrow">{{ t('anaBodyEyebrow') }}</p>
+            <h2>{{ t('anaWeightChart') }}</h2>
+            <p class="section-description">{{ t('anaWeightChartSub') }}</p>
+          </div>
+
+          @if (weightChangeKg !== null) {
+            <div class="panel-metrics">
+              <div class="panel-metric">
+                <span>{{ t('anaChange') }}</span>
+                <strong dir="ltr" [class.positive]="weightChangeKg < 0" [class.negative]="weightChangeKg > 0">
+                  {{ weightChangeKg > 0 ? '+' : '' }}{{ weightChangeKg }} {{ t('unitKg') }}
+                </strong>
+              </div>
+            </div>
+          }
+        </div>
+
+        @if (weightPoints.length < 2) {
+          <div class="empty-state">
+            <span class="empty-state-icon" aria-hidden="true">⚖️</span>
+            <div class="empty-state-copy">
+              <strong>{{ t('anaNoWeight') }}</strong>
+              <p>{{ t('anaNoWeightSub') }}</p>
+            </div>
+            <a class="empty-state-link" routerLink="/profile">{{ t('anaOpenProfile') }}</a>
+          </div>
+        } @else {
+          <svg
+            class="line-chart weight-chart"
+            [class.compact]="weightPoints.length > 12"
+            [class.narrow]="isCompact"
+            [attr.viewBox]="'0 0 ' + chart.width + ' ' + chart.height"
+            role="img"
+            [attr.aria-label]="t('anaWeightChart')"
+          >
+            @for (line of weightGrid; track $index) {
+              <line
+                class="grid-line"
+                [attr.x1]="chart.left"
+                [attr.x2]="chart.width - chart.right"
+                [attr.y1]="line.y"
+                [attr.y2]="line.y"
+              ></line>
+              <text
+                class="axis-text"
+                [attr.x]="chart.left - 10"
+                [attr.y]="line.y + 4"
+                text-anchor="end"
+              >{{ line.label }}</text>
+            }
+
+            @for (segment of weightSegments; track $index) {
+              @if (segment.area) {
+                <path class="series-area weight-area" [attr.d]="segment.area"></path>
+              }
+              <path class="series-line weight-line" [attr.d]="segment.line"></path>
+            }
+
+            @for (dot of weightDots; track $index) {
+              <circle class="series-dot weight-dot" [attr.cx]="dot.x" [attr.cy]="dot.y" r="3.4"></circle>
+            }
+
+            @for (tick of weightAxisLabels; track $index) {
+              <text
+                class="axis-text axis-text-x"
+                [attr.x]="tick.x"
+                [attr.y]="chart.height - 10"
+                [attr.text-anchor]="tick.anchor"
+              >{{ tick.label }}</text>
+            }
+          </svg>
+
+          <div class="chart-legend">
+            <span class="legend-dot weight-legend"></span>
+            <span>{{ t('anaWeightTrend') }}</span>
+            <span class="legend-note">{{ t('anaWeightNote') }}</span>
+          </div>
+        }
+      </article>
+
+    </div>
+  </section>
+
+  <!-- MACROS + CONSISTENCY -->
+  <section class="analytics-section">
+    <div class="analytics-row">
+
+      <article class="analytics-panel macro-panel">
+        <div class="panel-header">
+          <div>
+            <p class="eyebrow section-eyebrow">{{ t('anaNutritionEyebrow') }}</p>
+            <h2>{{ t('anaMacrosChart') }}</h2>
+            <p class="section-description">{{ t('anaMacrosChartSub') }}</p>
+          </div>
+        </div>
+
+        @if (!hasMacroData) {
+          <div class="empty-state">
+            <span class="empty-state-icon" aria-hidden="true">🍽️</span>
+            <div class="empty-state-copy">
+              <strong>{{ t('anaNoMacros') }}</strong>
+              <p>{{ t('anaNoMacrosSub') }}</p>
+            </div>
+            <a class="empty-state-link" routerLink="/nutrition">{{ t('anaLogMeal') }}</a>
+          </div>
+        } @else {
+          <div class="macro-body">
+            <div class="donut-chart" [style.background]="macroGradient">
+              <div class="donut-chart-center">
+                <strong>{{ summary.avgCalories }}</strong>
+                <span>{{ t('unitKcal') }} {{ t('anaPerDay') }}</span>
+              </div>
+            </div>
+
+            <div class="macro-legend">
+              <div class="macro-legend-item">
+                <span class="legend-dot protein-legend"></span>
+                <span>{{ t('dashProtein') }}</span>
+                <strong>{{ summary.proteinPct }}%</strong>
+              </div>
+              <div class="macro-legend-item">
+                <span class="legend-dot carbs-legend"></span>
+                <span>{{ t('dashCarbs') }}</span>
+                <strong>{{ summary.carbsPct }}%</strong>
+              </div>
+              <div class="macro-legend-item">
+                <span class="legend-dot fat-legend"></span>
+                <span>{{ t('dashFat') }}</span>
+                <strong>{{ summary.fatPct }}%</strong>
+              </div>
+            </div>
+          </div>
+        }
+      </article>
+
+      <article class="analytics-panel consistency-panel">
+        <div class="panel-header">
+          <div>
+            <p class="eyebrow section-eyebrow">{{ t('anaHabitsEyebrow') }}</p>
+            <h2>{{ t('anaConsistency') }}</h2>
+            <p class="section-description">{{ t('anaConsistencySub') }}</p>
+          </div>
+
+          <div class="panel-metrics">
+            <div class="panel-metric">
+              <span>{{ t('anaDaysTracked') }}</span>
+              <strong dir="ltr">{{ summary.daysTracked }}/{{ summary.days }}</strong>
+            </div>
+          </div>
+        </div>
+
+        @if (summary.daysTracked === 0) {
+          <div class="empty-state">
+            <span class="empty-state-icon" aria-hidden="true">📊</span>
+            <div class="empty-state-copy">
+              <strong>{{ t('anaNoHabits') }}</strong>
+              <p>{{ t('anaNoHabitsSub') }}</p>
+            </div>
+          </div>
+        } @else {
+          <div
+            class="habit-grid"
+            [class.dense]="rangeDays > 7"
+            role="list"
+            [attr.aria-label]="t('anaConsistency')"
+          >
+            @for (day of consistencyDays; track day.date) {
+              <span
+                class="habit-cell"
+                [attr.data-level]="habitLevel(day)"
+                [attr.title]="habitTitle(day)"
+                role="listitem"
+              ></span>
+            }
+          </div>
+
+          <div class="habit-legend">
+            <span>{{ t('anaLess') }}</span>
+            <span class="habit-cell" data-level="0"></span>
+            <span class="habit-cell" data-level="1"></span>
+            <span class="habit-cell" data-level="2"></span>
+            <span class="habit-cell" data-level="3"></span>
+            <span class="habit-cell" data-level="4"></span>
+            <span>{{ t('anaMore') }}</span>
+          </div>
+
+          <div class="habit-summary">
+            <div>
+              <span>{{ t('anaCardioTotal') }}</span>
+              <strong>{{ summary.cardioTotalMinutes }} {{ t('dashMinWord') }}</strong>
+            </div>
+            <div>
+              <span>{{ t('anaActiveDays') }}</span>
+              <strong dir="ltr">{{ summary.cardioDays }}/{{ summary.days }}</strong>
+            </div>
+          </div>
+        }
+      </article>
+
+    </div>
+  </section>
+
+  <footer class="analytics-footer">
+    {{ t('anaSourceNote') }}
+  </footer>
+
+</div>

@@ -129,6 +129,19 @@
         <span>{{ translation.translate('sleep') }}</span>
       </a>
 
+
+      <!-- Analytics -->
+      <a
+        class="nav-item"
+        routerLink="/analytics"
+        routerLinkActive="active"
+        ariaCurrentWhenActive="page"
+        (click)="closeSidebar()"
+      >
+        <span class="nav-icon" aria-hidden="true">📈</span>
+        <span>{{ translation.translate('analytics') }}</span>
+      </a>
+
     </nav>
 
 
