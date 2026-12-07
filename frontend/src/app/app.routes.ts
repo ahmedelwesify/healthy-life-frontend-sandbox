@@ -60,6 +60,12 @@ children: [
   },
 
   {
+    path: 'analytics',
+    loadComponent: () =>
+      import('./pages/analytics/analytics').then((m) => m.Analytics),
+  },
+
+  {
     path: 'profile',
     loadComponent: () =>
       import('./pages/profile/profile').then((m) => m.Profile),
