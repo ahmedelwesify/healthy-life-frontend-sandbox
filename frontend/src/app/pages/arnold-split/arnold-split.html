@@ -457,6 +457,14 @@
 
         </div>
 
+        <!-- Workout Session -->
+        <app-workout-session-bar
+          split="arnold-split"
+          [day]="selectedDay"
+          [dayTitleKey]="selectedWorkoutTitleKey"
+          [exercises]="selectedExercises">
+        </app-workout-session-bar>
+
       } @else {
 
         <!-- Rest Day Message -->

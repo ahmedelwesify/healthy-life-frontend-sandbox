@@ -3105,3 +3105,22 @@
     min-height: 150px;
   }
 }
+
+/* ==========================================
+   TODAY'S TRAINING
+   ========================================== */
+.workout-today{display:flex;align-items:center;gap:16px;padding:15px 18px;margin:0 0 24px;border:1px dashed var(--dash-border);border-radius:18px;background:var(--dash-surface)}
+.workout-today-done{border-style:solid;border-color:var(--dash-activity-soft);background:linear-gradient(180deg,var(--dash-activity-soft),var(--dash-surface))}
+.workout-today-live{border-style:solid;border-color:var(--dash-primary-soft);background:linear-gradient(180deg,var(--dash-primary-soft),var(--dash-surface))}
+.workout-today-icon{display:grid;place-items:center;width:44px;height:44px;flex:0 0 auto;border-radius:14px;background:var(--dash-subtle);font-size:20px}
+.workout-today-done .workout-today-icon{background:var(--dash-activity)}
+.workout-today-live .workout-today-icon{background:var(--dash-primary)}
+.workout-today-body{min-width:0;flex:1 1 auto}
+.workout-today-eyebrow{margin:0 0 3px}
+.workout-today-body h3{margin:0;font-size:16px;font-weight:800;letter-spacing:-.01em;color:var(--dash-text)}
+.workout-today-meta{margin:4px 0 0;font-size:13px;line-height:1.5;color:var(--dash-secondary)}
+.workout-today-link{flex:0 0 auto;padding:9px 16px;border:1px solid var(--dash-border);border-radius:999px;color:var(--dash-primary);font-size:12.5px;font-weight:700;text-decoration:none;white-space:nowrap}
+:host-context(html[data-theme='dark']) .workout-today{background:#1c1d21;border-color:#33353a}
+:host-context(html[data-theme='dark']) .workout-today-icon{background:#2a2c33}
+:host-context(html[data-theme='dark']) .workout-today-link{border-color:#3d3f45;color:#cfd6e6}
+@media (max-width:720px){.workout-today{align-items:flex-start;flex-wrap:wrap}.workout-today-link{width:100%;text-align:center}}

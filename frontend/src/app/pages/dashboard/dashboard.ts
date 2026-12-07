@@ -2,6 +2,11 @@
 import { Component, inject, OnInit } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslationService } from '../../services/translation.service';
+import {
+  WorkoutSessionService,
+  workoutSplitLabelKey,
+  workoutSplitRoute,
+} from '../../services/workout-session.service';
 
 interface Nutrients {
   calories: number;
@@ -80,6 +85,7 @@ interface WeeklyDay {
 export class Dashboard implements OnInit {
 
   readonly translation = inject(TranslationService);
+  private readonly workoutSessions = inject(WorkoutSessionService);
 
   t(key: string): string {
     return this.translation.translate(key);
@@ -149,6 +155,82 @@ export class Dashboard implements OnInit {
     this.loadSleepData();
     this.loadCardioData();
     this.loadWeeklyData();
+    this.loadWorkoutData();
+  }
+
+  // =====================================
+  // Today's Workout
+  // =====================================
+
+  workoutTrainedToday = false;
+  workoutInProgress = false;
+  workoutHeadline = '';
+  workoutMetaLine = '';
+  workoutRoute = '/workouts';
+
+  private loadWorkoutData(): void {
+    const records = this.workoutSessions.todayRecords;
+    const active = this.workoutSessions.activeSession;
+    const record = records.length > 0 ? records[records.length - 1] : null;
+    const source = record ?? active;
+
+    if (!source) {
+      this.workoutTrainedToday = false;
+      this.workoutInProgress = false;
+      this.workoutHeadline = this.t('dashTrainingNone');
+      this.workoutMetaLine = this.t('dashTrainingNoneHint');
+      this.workoutRoute = '/workouts';
+
+      return;
+    }
+
+    const splitLabel = this.t(workoutSplitLabelKey(source.split));
+    const dayLabel = source.dayTitleKey ? this.t(source.dayTitleKey) : '';
+    const title = dayLabel ? `${splitLabel} · ${dayLabel}` : splitLabel;
+
+    this.workoutRoute = workoutSplitRoute(source.split);
+    this.workoutTrainedToday = !!record;
+    this.workoutInProgress = !record;
+
+    if (record) {
+      const parts: string[] = [];
+
+      if (records.length > 1) {
+        parts.push(`${records.length} ${this.t('dashTrainingSessions')}`);
+      }
+
+      parts.push(title);
+      parts.push(
+        `${record.completedExercises.length} / ${record.exercises.length} ${this.t('dashTrainingExercises')}`,
+      );
+
+      const finishedAt = this.timeLabel(record.finishedAt);
+
+      if (finishedAt) {
+        parts.push(`${this.t('dashTrainingFinishedAt')} ${finishedAt}`);
+      }
+
+      this.workoutHeadline = this.t('dashTrainedToday');
+      this.workoutMetaLine = parts.join(' · ');
+
+      return;
+    }
+
+    this.workoutHeadline = this.t('dashTrainingInProgress');
+    this.workoutMetaLine = `${title} · ${this.t('sessionStartedAt')} ${this.timeLabel(source.startedAt)}`;
+  }
+
+  private timeLabel(value: string): string {
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+      return '';
+    }
+
+    return date.toLocaleTimeString(
+      this.translation.language() === 'ar' ? 'ar-EG' : 'en-GB',
+      { hour: '2-digit', minute: '2-digit' },
+    );
   }
 
   // =====================================

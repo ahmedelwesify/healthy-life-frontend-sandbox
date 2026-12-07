@@ -1,6 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslationService } from '../../services/translation.service';
+import { WorkoutSessionBar } from '../../components/workout-session-bar/workout-session-bar';
 
 interface Exercise {
   name: string;
@@ -23,7 +24,7 @@ type DayKey =
 @Component({
   selector: 'app-anterior-posterior',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, WorkoutSessionBar],
   templateUrl: './anterior-posterior.html',
   styleUrl: './anterior-posterior.css',
 })
@@ -234,6 +235,10 @@ export class AnteriorPosterior {
       this.selectedDay === 'monday' ||
       this.selectedDay === 'friday'
     );
+  }
+
+  get selectedWorkoutTitleKey(): string {
+    return this.dayTitleKeys[this.selectedDay] ?? '';
   }
 
   get completedCount(): number {

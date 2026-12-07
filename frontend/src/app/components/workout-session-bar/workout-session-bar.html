@@ -1,0 +1,190 @@
+<div
+  class="session-shell"
+  [class.session-shell-active]="activeHere()"
+  [class.session-shell-elsewhere]="activeElsewhere()">
+
+  @if (activeHere()) {
+
+    <div class="session-main">
+
+      <div class="session-text">
+        <span class="session-eyebrow">{{ t('sessionInProgress') }}</span>
+        <h3 class="session-title">{{ activeLabel() }}</h3>
+        <p class="session-meta">
+          {{ t('sessionStartedAt') }} {{ startedAtLabel() }} ·
+          {{ doneCount }} / {{ totalCount }} {{ t('sessionDoneSuffix') }}
+        </p>
+      </div>
+
+      <div class="session-actions">
+        <button
+          type="button"
+          class="session-button session-finish"
+          (click)="requestFinish()">
+          {{ t('sessionFinish') }}
+        </button>
+
+        <button
+          type="button"
+          class="session-button session-ghost"
+          (click)="requestCancel()">
+          {{ t('sessionCancel') }}
+        </button>
+      </div>
+
+    </div>
+
+    <div
+      class="session-track"
+      role="progressbar"
+      [attr.aria-label]="t('sessionInProgress')"
+      [attr.aria-valuenow]="progressPercentage"
+      aria-valuemin="0"
+      aria-valuemax="100">
+
+      <div class="session-track-fill" [style.width.%]="progressPercentage"></div>
+
+    </div>
+
+  }
+
+  @else if (activeElsewhere()) {
+
+    <div class="session-main">
+
+      <div class="session-text">
+        <span class="session-eyebrow">{{ t('sessionElsewhereTitle') }}</span>
+        <h3 class="session-title">{{ activeLabel() }}</h3>
+        <p class="session-meta">{{ t('sessionElsewhereHint') }}</p>
+      </div>
+
+      <div class="session-actions">
+        <button
+          type="button"
+          class="session-button session-start"
+          (click)="requestStart()">
+          {{ t('sessionStartHere') }}
+        </button>
+      </div>
+
+    </div>
+
+  }
+
+  @else {
+
+    <div class="session-main">
+
+      <div class="session-text">
+        <span class="session-eyebrow">{{ t('sessionNotStarted') }}</span>
+        <h3 class="session-title">{{ t('sessionReadyTitle') }}</h3>
+        <p class="session-meta">{{ t('sessionReadyHint') }}</p>
+      </div>
+
+      <div class="session-actions">
+        <button
+          type="button"
+          class="session-button session-start"
+          (click)="requestStart()">
+          {{ t('sessionStart') }}
+        </button>
+      </div>
+
+    </div>
+
+  }
+
+  @if (justFinished() && !activeHere()) {
+    <p class="session-saved">
+      <span class="session-saved-mark" aria-hidden="true">✓</span>
+      {{ t('sessionSaved') }}
+    </p>
+  }
+
+  @if (confirmMode() !== 'none') {
+
+    <div class="session-confirm" role="alert">
+
+      @switch (confirmMode()) {
+
+        @case ('finish') {
+          <div class="session-confirm-text">
+            <strong class="session-confirm-title">{{ t('sessionFinishWarningTitle') }}</strong>
+            <p class="session-confirm-line">
+              <span>{{ t('sessionRemainingExercises') }}</span>
+              <span class="session-confirm-count">{{ remainingCount }}</span>
+            </p>
+            <p class="session-confirm-hint">{{ t('sessionFinishWarningHint') }}</p>
+          </div>
+
+          <div class="session-actions">
+            <button
+              type="button"
+              class="session-button session-finish"
+              (click)="finishNow()">
+              {{ t('sessionFinishAnyway') }}
+            </button>
+
+            <button
+              type="button"
+              class="session-button session-ghost"
+              (click)="dismiss()">
+              {{ t('sessionKeepTraining') }}
+            </button>
+          </div>
+        }
+
+        @case ('replace') {
+          <div class="session-confirm-text">
+            <strong class="session-confirm-title">{{ t('sessionReplaceWarningTitle') }}</strong>
+            <p class="session-confirm-hint">{{ t('sessionReplaceWarningBody') }}</p>
+            <p class="session-confirm-line">{{ activeLabel() }}</p>
+          </div>
+
+          <div class="session-actions">
+            <button
+              type="button"
+              class="session-button session-start"
+              (click)="begin()">
+              {{ t('sessionReplaceAnyway') }}
+            </button>
+
+            <button
+              type="button"
+              class="session-button session-ghost"
+              (click)="dismiss()">
+              {{ t('sessionReplaceKeep') }}
+            </button>
+          </div>
+        }
+
+        @case ('cancel') {
+          <div class="session-confirm-text">
+            <strong class="session-confirm-title">{{ t('sessionCancelWarningTitle') }}</strong>
+            <p class="session-confirm-hint">{{ t('sessionCancelWarningBody') }}</p>
+          </div>
+
+          <div class="session-actions">
+            <button
+              type="button"
+              class="session-button session-danger"
+              (click)="confirmCancel()">
+              {{ t('sessionCancelAnyway') }}
+            </button>
+
+            <button
+              type="button"
+              class="session-button session-ghost"
+              (click)="dismiss()">
+              {{ t('sessionCancelKeep') }}
+            </button>
+          </div>
+        }
+
+      }
+
+    </div>
+
+  }
+
+</div>
